@@ -1219,6 +1219,7 @@ export default function OnuInventarioPanel({ theme }) {
   const [boardFiltro, setBoardFiltro] = useState("");
   const [portFiltro, setPortFiltro] = useState("");
   const [zonaFiltro, setZonaFiltro] = useState("");
+  const [vlanFiltro, setVlanFiltro] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [busquedaInput, setBusquedaInput] = useState("");
   const [cargando, setCargando] = useState(false);
@@ -1244,6 +1245,7 @@ export default function OnuInventarioPanel({ theme }) {
       if (boardFiltro) params.set("board", boardFiltro);
       if (portFiltro) params.set("port", portFiltro);
       if (zonaFiltro) params.set("zona", zonaFiltro);
+      if (vlanFiltro) params.set("vlan", vlanFiltro);
       if (busqueda) params.set("q", busqueda);
       if (refresh) params.set("refresh", "1");
       const json = await fetch(`${HUAWEI_OLT_SNMP_API}/onu-list?${params}`).then(r => r.json());
@@ -1277,7 +1279,7 @@ export default function OnuInventarioPanel({ theme }) {
     } finally {
       if (!silencioso) setCargando(false);
     }
-  }, [page, estadoFiltro, boardFiltro, portFiltro, zonaFiltro, busqueda]);
+  }, [page, estadoFiltro, boardFiltro, portFiltro, zonaFiltro, vlanFiltro, busqueda]);
 
   // En vivo: refresca solo cada 10 s mientras la pestaña esta visible
   useEffect(() => {
@@ -1353,7 +1355,7 @@ export default function OnuInventarioPanel({ theme }) {
     { key: "los", Icon: Ico.linkOff },
     { key: "admin_disabled", Icon: Ico.slash },
   ];
-  const hayFiltros = Boolean(estadoFiltro || boardFiltro || portFiltro || zonaFiltro || busqueda);
+  const hayFiltros = Boolean(estadoFiltro || boardFiltro || portFiltro || zonaFiltro || vlanFiltro || busqueda);
 
   return (
     <div style={{ display: "grid", gap: 14 }}>
@@ -1445,8 +1447,13 @@ export default function OnuInventarioPanel({ theme }) {
           <option value="">Todas las zonas</option>
           {facetas.zonas.map(z => <option key={z} value={z}>{z}</option>)}
         </select>
+        <select value={vlanFiltro} onChange={e => { setPage(1); setVlanFiltro(e.target.value); }} style={s.select} title="VLAN del cliente">
+          <option value="">Todas las VLAN</option>
+          {(facetas.vlans || []).map(v => <option key={v} value={v}>VLAN {v}</option>)}
+          <option value="sin">Sin VLAN</option>
+        </select>
         {hayFiltros && (
-          <button type="button" onClick={() => { setEstadoFiltro(""); setBoardFiltro(""); setPortFiltro(""); setZonaFiltro(""); setBusqueda(""); setBusquedaInput(""); setPage(1); }}
+          <button type="button" onClick={() => { setEstadoFiltro(""); setBoardFiltro(""); setPortFiltro(""); setZonaFiltro(""); setVlanFiltro(""); setBusqueda(""); setBusquedaInput(""); setPage(1); }}
             style={{ border: "none", background: "transparent", color: c.acento, fontWeight: 700, fontSize: 12.5, cursor: "pointer" }}>Limpiar filtros</button>
         )}
       </div>
@@ -1459,20 +1466,20 @@ export default function OnuInventarioPanel({ theme }) {
           <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0 }}>
             <thead>
               <tr>
-                {["Estado", "Cliente", "SN", "PON", "Señal RX", "TX", "Alta", ""].map((h, i) => (
-                  <th key={i} style={{ ...s.th, textAlign: i === 4 || i === 5 ? "right" : "left" }}>{h}</th>
+                {["Estado", "Cliente", "SN", "PON", "VLAN", "Señal RX", "TX", "Alta", ""].map((h, i) => (
+                  <th key={i} style={{ ...s.th, textAlign: i === 5 || i === 6 ? "right" : "left" }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {cargando && onus.length === 0 ? (
-                <tr><td colSpan={8} style={{ ...s.td, textAlign: "center", padding: 48, color: c.sub }}>Cargando…</td></tr>
+                <tr><td colSpan={9} style={{ ...s.td, textAlign: "center", padding: 48, color: c.sub }}>Cargando…</td></tr>
               ) : total === 0 && !error ? (
-                <tr><td colSpan={8} style={{ ...s.td, textAlign: "center", padding: 48, color: c.sub }}>
+                <tr><td colSpan={9} style={{ ...s.td, textAlign: "center", padding: 48, color: c.sub }}>
                   Leyendo la OLT por primera vez (unos minutos). Se llena solo, no hace falta recargar.
                 </td></tr>
               ) : onus.length === 0 ? (
-                <tr><td colSpan={8} style={{ ...s.td, textAlign: "center", padding: 48, color: c.sub }}>Sin resultados con estos filtros.</td></tr>
+                <tr><td colSpan={9} style={{ ...s.td, textAlign: "center", padding: 48, color: c.sub }}>Sin resultados con estos filtros.</td></tr>
               ) : onus.map((o, i) => {
                 const t = tonoEstado(o.estado);
                 const IconoFila = ESTADO_ICONO[o.estado] || Ico.signal;
@@ -1507,6 +1514,11 @@ export default function OnuInventarioPanel({ theme }) {
                       {o.board != null ? (
                         <span style={{ fontSize: 12, color: c.texto, fontWeight: 600 }}>0/{o.board}/{o.port}<span style={{ color: c.sub, fontWeight: 500 }}> · #{o.onuId}</span></span>
                       ) : <span style={{ color: c.tenue }}>—</span>}
+                    </td>
+                    <td style={{ ...celda, whiteSpace: "nowrap" }} title="VLAN del cliente (service-port en la OLT)">
+                      {o.vlan != null ? (
+                        <span style={{ display: "inline-block", fontSize: 12, fontWeight: 700, fontVariantNumeric: "tabular-nums", padding: "2px 8px", borderRadius: 6, color: isDark ? "#c7d2fe" : "#3730a3", background: isDark ? "#1e1b4b" : "#eef2ff" }}>{o.vlan}</span>
+                      ) : <span style={{ color: c.tenue }} title="Sin service-port del cliente (o todavía no se leyó)">—</span>}
                     </td>
                     <td style={{ ...celda, textAlign: "right", whiteSpace: "nowrap" }}>
                       {o.rxPower != null ? (
