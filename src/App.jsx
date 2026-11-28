@@ -17129,9 +17129,13 @@ export default function App() {
   // Cargar cajas NAP para el mapa de crear orden
   useEffect(() => {
     if (napCajasMapData.length) return;
-    supabase.from("nap_cajas")
+    // Paginado: Americanet tiene >1000 cajas y PostgREST corta en 1000 sin error,
+    // dejando fuera del mapa de crear orden las cajas mas nuevas (ej. Nap-038-N1).
+    fetchAllPagedQuery((from, to) => supabase.from("nap_cajas")
       .select("id,codigo,sector,nodo,lat,lng,capacidad,puertos_ocupados,estado,empresa")
       .not("lat", "is", null).not("lng", "is", null)
+      .order("id")
+      .range(from, to))
       .then(({ data }) => { if (data?.length) setNapCajasMapData(data); });
   }, [napCajasMapData.length]);
 

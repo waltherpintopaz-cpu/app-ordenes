@@ -16,6 +16,17 @@ const APPSHEET_TABLE_NAME = String(import.meta.env.VITE_APPSHEET_TABLE_NAME || "
 const NODOS_BASE = ["Nod_01", "Nod_02", "Nod_03", "Nod_04", "Nod_05", "Nod_06", "Nod_07"];
 const ORDENES_MAX = 450;
 const CAJAS_MAX = 1600;
+// PostgREST corta cada respuesta en 1000 filas aunque se pida .limit(1600): se trae por paginas.
+async function traerPaginado(build, max = 20000) {
+  const todo = [];
+  for (let desde = 0; desde < max; desde += 1000) {
+    const { data, error } = await build().order("id").range(desde, desde + 999);
+    if (error) return { data: todo.length ? todo : null, error };
+    todo.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return { data: todo, error: null };
+}
 const RENDER_ORDENES = 90;
 const RENDER_CAJAS = 140;
 const NEAR_TOP = 20;
@@ -216,12 +227,11 @@ export default function MapaPanel({ sessionUser, rolSesion, aplicaFiltroNodosGes
         } catch (e) { err = String(e?.message || "No se pudieron cargar ordenes."); }
 
         try {
-          const view = await supabase
+          const view = await traerPaginado(() => supabase
             .from("nap_cajas_mapa")
-            .select("id,ctoid,codigo,sector,nodo,ubicacion,lat,lng,photo_nap,photo_parametro,photo_nap_url,photo_parametro_url,appsheet_app_name,appsheet_table_name,capacidad,puertos_ocupados")
-            .limit(CAJAS_MAX);
+            .select("id,ctoid,codigo,sector,nodo,ubicacion,lat,lng,photo_nap,photo_parametro,photo_nap_url,photo_parametro_url,appsheet_app_name,appsheet_table_name,capacidad,puertos_ocupados"));
           const table = view.error
-            ? await supabase.from("nap_cajas").select("id,ctoid,codigo,sector,nodo,ubicacion,lat,lng,photo_nap,photo_parametro,appsheet_app_name,appsheet_table_name,capacidad,puertos_ocupados").limit(CAJAS_MAX)
+            ? await traerPaginado(() => supabase.from("nap_cajas").select("id,ctoid,codigo,sector,nodo,ubicacion,lat,lng,photo_nap,photo_parametro,appsheet_app_name,appsheet_table_name,capacidad,puertos_ocupados"))
             : null;
           if (view.error && table?.error) throw table.error;
           const rows = Array.isArray(view.error ? table?.data : view.data) ? (view.error ? table.data : view.data) : [];

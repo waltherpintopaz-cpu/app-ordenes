@@ -551,7 +551,17 @@ export default function SeguimientoVehiculosPanel() {
     const { data, error: fetchError } = await supabase
       .from("nap_cajas")
       .select("id,ctoid,codigo,sector,nodo,capacidad,puertos_ocupados,lat,lng")
-      .limit(2000);
+      .order("id")
+      .range(0, 999);
+    // PostgREST corta en 1000: si llego la pagina llena, se traen las siguientes
+    if (!fetchError && Array.isArray(data) && data.length === 1000) {
+      for (let desde = 1000; desde < 20000; desde += 1000) {
+        const { data: mas, error: e2 } = await supabase.from("nap_cajas").select("id,ctoid,codigo,sector,nodo,capacidad,puertos_ocupados,lat,lng").order("id").range(desde, desde + 999);
+        if (e2 || !mas?.length) break;
+        data.push(...mas);
+        if (mas.length < 1000) break;
+      }
+    }
     if (fetchError) {
       if (tableMissing(fetchError, "nap_cajas")) { setCajas([]); return; }
       setCajas([]);
