@@ -1463,9 +1463,18 @@ export default function SidebarApp() {
   // Cargar cajas NAP del nodo elegido
   useEffect(() => {
     if (!ordenForm.nodo) { setNapCajasOrden([]); return; }
-    supabase.from("nap_cajas").select("codigo,sector,nodo,lat,lng,capacidad,puertos_ocupados").eq("nodo", ordenForm.nodo)
-      .then(({ data }) => setNapCajasOrden(data || []))
-      .catch(() => setNapCajasOrden([]));
+    // Paginado: PostgREST corta en 1000 sin error (Nod_01 tiene cientos y AM 1500+ en total).
+    (async () => {
+      const all = [];
+      for (let from = 0; from < 20000; from += 1000) {
+        const { data, error } = await supabase.from("nap_cajas").select("codigo,sector,nodo,lat,lng,capacidad,puertos_ocupados")
+          .eq("nodo", ordenForm.nodo).order("id").range(from, from + 999);
+        if (error) throw error;
+        all.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      setNapCajasOrden(all);
+    })().catch(() => setNapCajasOrden([]));
   }, [ordenForm.nodo]);
 
   // Mapa interactivo (Leaflet) del campo "Coordenadas" en Crear orden --

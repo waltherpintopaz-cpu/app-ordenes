@@ -2,6 +2,19 @@ import { useState } from "react";
 import JSZip from "jszip";
 import { supabase } from "../supabaseClient";
 
+// PostgREST devuelve como maximo 1000 filas aunque se pida mas: se trae por paginas,
+// ordenadas por id (unico) para que ninguna caja se salte ni se repita entre paginas.
+async function traerPaginado(armar, maximo = 20000) {
+  const todo = [];
+  for (let desde = 0; desde < maximo; desde += 1000) {
+    const { data, error } = await armar().order("id").range(desde, desde + 999);
+    if (error) return { data: todo.length ? todo : (desde ? todo : null), error };
+    todo.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return { data: todo, error: null };
+}
+
 const NODOS_BASE = ["Nod_01", "Nod_02", "Nod_03", "Nod_04", "Nod_05", "Nod_06", "Nod_07"];
 
 function extraerMid(input) {
@@ -198,10 +211,10 @@ export default function ImportarCajasNapModal({ onClose, onImportado }) {
       // (sensible a mayusculas), asi que una caja guardada como "NAP-026" no
       // aparecia si el KML traia "Nap-026", y el importador la creaba de
       // nuevo duplicada en vez de solo actualizar su ubicacion.
-      const { data: existentes, error: buscarErr } = await supabase
+      const { data: existentes, error: buscarErr } = await traerPaginado(() => supabase
         .from("nap_cajas")
         .select("id,codigo")
-        .eq("nodo", nodo);
+        .eq("nodo", nodo));
       if (buscarErr) throw buscarErr;
       const idPorCodigo = new Map((existentes || []).map((r) => [String(r.codigo || "").trim().toLowerCase(), r.id]));
 

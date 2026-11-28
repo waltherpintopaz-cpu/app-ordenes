@@ -151,6 +151,7 @@ export default function NapPanel({ sessionUser, rolSesion, theme }) {
           .select("id,ctoid,codigo,sector,nodo,empresa,capacidad,puertos_ocupados,estado,tecnico_responsable,observacion,ubicacion,lat,lng,fotos,fecha_instalacion,updated_at")
           .order("nodo", { ascending: true })
           .order("codigo", { ascending: true })
+          .order("id", { ascending: true }) // desempate: hay codigos repetidos en el mismo nodo
           .range(from, from + pageSize - 1);
         if (error) throw error;
         const chunk = data || [];

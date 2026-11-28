@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isSupabaseConfigured, supabase } from "../supabaseClient";
 
+// PostgREST devuelve como maximo 1000 filas aunque se pida mas: se trae por paginas,
+// ordenadas por id (unico) para que ninguna caja se salte ni se repita entre paginas.
+async function traerPaginado(armar, maximo = 20000) {
+  const todo = [];
+  for (let desde = 0; desde < maximo; desde += 1000) {
+    const { data, error } = await armar().order("id").range(desde, desde + 999);
+    if (error) return { data: todo.length ? todo : (desde ? todo : null), error };
+    todo.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return { data: todo, error: null };
+}
+
 const DEFAULT_CENTER = { lat: -16.43849, lng: -71.598208 };
 const RADIO_M = 500;
 const LISTA_INICIAL = 5;
@@ -183,16 +196,16 @@ export default function CoberturaPanel({ onCrearOrden, theme }) {
     if (!isSupabaseConfigured) return;
     setCargando(true);
     try {
-      const view = await supabase
+      const view = await traerPaginado(() => supabase
         .from("nap_cajas_mapa")
-        .select("id,ctoid,codigo,sector,nodo,ubicacion,lat,lng,capacidad,puertos_ocupados");
+        .select("id,ctoid,codigo,sector,nodo,ubicacion,lat,lng,capacidad,puertos_ocupados"));
       // Antes el fallback a la tabla base solo se activaba si la vista
       // respondia con error -- si la vista quedaba desactualizada/rota y
       // respondia sin error pero vacia, el mapa reportaba "sin cajas NAP" a
       // clientes que si tenian cobertura disponible.
       const necesitaFallback = view.error || !Array.isArray(view.data) || view.data.length === 0;
       const table = necesitaFallback
-        ? await supabase.from("nap_cajas").select("id,ctoid,codigo,sector,nodo,ubicacion,lat,lng,capacidad,puertos_ocupados")
+        ? await traerPaginado(() => supabase.from("nap_cajas").select("id,ctoid,codigo,sector,nodo,ubicacion,lat,lng,capacidad,puertos_ocupados"))
         : null;
       if (view.error && table?.error) throw table.error;
       const usarTabla = necesitaFallback && Array.isArray(table?.data) && table.data.length > 0;
