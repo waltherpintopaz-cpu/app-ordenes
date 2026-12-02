@@ -212,7 +212,8 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
   useEffect(() => { recalcular(); }, [seleccion, recalcular]);
 
   const esperaMin = (c) => (c.esperandoDesde ? minutosEsperando(c.esperandoDesde, ahora) : -1);
-  const archivado = (c) => c.tipo === "orden" && esCerrada(c.ordenInfo) && ahora - new Date(c.ultimo?.created_at || 0).getTime() > 24 * 3600000;
+  // 02-dic: la orden liquidada/cancelada sale de la vista al momento (queda en Archivados)
+  const archivado = (c) => c.tipo === "orden" && esCerrada(c.ordenInfo);
   const activos = chats.filter((c) => !archivado(c));
   const total = activos.reduce((s, c) => s + c.count, 0);
   const esperandoLista = activos.filter((c) => esperaMin(c) >= MIN_ESPERA_CLIENTE);
@@ -511,7 +512,7 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
                 {terminos.length ? `Sin resultados para "${busqueda.trim()}"`
                   : filtro === "noleidos" ? "No tienes chats sin leer 👍"
                   : filtro === "esperando" ? "Ningún cliente esperando respuesta 👍"
-                  : filtro === "archivados" ? "No hay chats archivados. Aquí pasan las órdenes liquidadas después de 24 h."
+                  : filtro === "archivados" ? "No hay chats archivados. Aquí pasan las órdenes liquidadas o canceladas."
                   : "No hay chats aquí."}
               </div>
             ) : lista.map((c) => {
