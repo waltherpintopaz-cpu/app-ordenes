@@ -254,6 +254,8 @@ export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor
   const contextoRapidas = alCliente && puedeCliente ? "cliente" : esTecnico ? "tecnico" : "oficina";
   const [rapidasPropias, setRapidasPropias] = useState([]);
   const [editRapidas, setEditRapidas] = useState(false);
+  // Pagina Chats (llenar): respuestas rapidas plegadas detras de un boton (02-dic, menos ruido)
+  const [verRapidas, setVerRapidas] = useState(false);
   const [nuevaRapida, setNuevaRapida] = useState("");
   const cargarRapidas = () => supabase.from("chat_respuestas_rapidas").select("id,texto,contexto").order("id")
     .then(({ data, error }) => { if (!error) setRapidasPropias(data || []); }, () => {});
@@ -958,7 +960,7 @@ export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor
         </div>
       )}
       {rapidas.map((r) => (
-        <button key={r} type="button" className="oc-chip" onClick={() => encolar({ texto: r })}
+        <button key={r} type="button" className="oc-chip" onClick={() => { encolar({ texto: r }); setVerRapidas(false); }}
           style={{ flexShrink: 0, background: "#fff", border: "1px solid #bfdbfe", color: "#1d4ed8", borderRadius: 999, padding: "5px 11px", fontSize: 12, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
           {r}
         </button>
@@ -1068,7 +1070,17 @@ export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor
       )}
 
       {!cargando && items.length > 0 && !texto && !respondiendo && !editando && (
-        <div style={{ padding: "6px 10px", borderTop: "1px solid #e2e8f0" }}>{chipsRapidas(false)}</div>
+        llenar && !verRapidas ? (
+          <div style={{ padding: "3px 10px", borderTop: "1px solid #e2e8f0" }}>
+            <button type="button" className="oc-chip" onClick={() => setVerRapidas(true)} title="Mostrar respuestas rápidas"
+              style={{ background: "transparent", border: "none", color: "#64748b", borderRadius: 999, padding: "3px 8px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>⚡ Respuestas rápidas</button>
+          </div>
+        ) : (
+          <div style={{ padding: "6px 10px", borderTop: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>{chipsRapidas(false)}</div>
+            {llenar && <button type="button" onClick={() => setVerRapidas(false)} title="Ocultar" style={{ flexShrink: 0, border: "none", background: "none", color: "#94a3b8", cursor: "pointer", fontSize: 14 }}>✕</button>}
+          </div>
+        )
       )}
 
       {!!escribiendo && (

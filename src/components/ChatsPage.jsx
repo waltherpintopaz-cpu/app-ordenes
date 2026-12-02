@@ -111,6 +111,24 @@ function cuandoVisita(o) {
   return `🕐 ${dia}${h ? ` ${h}` : ""}`;
 }
 
+// 02-dic: lista menos cargada -> el estado va como borde de color, la espera abreviada y grupos por urgencia.
+function colorEstado(est) {
+  if (!est) return "transparent";
+  if (est.bg === "#dc2626") return "#dc2626";
+  if (/Atendida|Liquidada/.test(est.t)) return "#16a34a";
+  if (/proceso/i.test(est.t)) return "#2563eb";
+  if (/coordinar/i.test(est.t)) return "#9333ea";
+  if (/Pendiente/.test(est.t)) return "#f59e0b";
+  return "#cbd5e1";
+}
+function esperaCorta(min) {
+  if (min < 60) return `${min} min`;
+  if (min < 1440) return `${Math.floor(min / 60)} h`;
+  return `${Math.floor(min / 1440)} d`;
+}
+const GRUPOS = { esperando: "⏰ Cliente esperando", vencidas: "🔴 Vencidas", aldia: "Al día" };
+const RANGO = { esperando: 0, vencidas: 1, aldia: 2 };
+
 export function abrirVentanaChats(chatKey) {
   const url = `/chats${chatKey ? `?chat=${encodeURIComponent(chatKey)}` : ""}`;
   const w = window.open(url, "ventana_chats", "width=1350,height=800");
@@ -139,7 +157,7 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
   const [seleccion, setSeleccion] = useState(leerChatUrl);
   const [ancho, setAncho] = useState(() => window.innerWidth);
   const [permisoNotif, setPermisoNotif] = useState(() => ("Notification" in window ? Notification.permission : "denied"));
-  const [verPanel, setVerPanel] = useState(() => leerLS("chats_ver_panel_orden", true));
+  const [verPanel, setVerPanel] = useState(() => leerLS("chats_ver_panel_orden_v2", false));
   const [reprog, setReprog] = useState(null);
   const buscadorRef = useRef(null);
   const seleccionRef = useRef(seleccion);
@@ -152,7 +170,7 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
     window.addEventListener("resize", r);
     return () => window.removeEventListener("resize", r);
   }, []);
-  useEffect(() => { guardarLS("chats_ver_panel_orden", verPanel); }, [verPanel]);
+  useEffect(() => { guardarLS("chats_ver_panel_orden_v2", verPanel); }, [verPanel]);
 
   // ── "Lo atiendo yo": quien esta atendiendo cada chat (tabla chat_atencion) ──
   const [atencion, setAtencion] = useState({});
@@ -238,6 +256,11 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
     document.title = `${total > 0 ? `(${total}) ` : ""}Chats${empresa ? ` · ${empresa}` : ""}`;
   }, [total, empresa]);
 
+  const grupoDe = (c) => {
+    if (esperaMin(c) >= MIN_ESPERA_CLIENTE) return "esperando";
+    if (c.tipo === "orden" && estadoOrden(c.ordenInfo, ahora)?.bg === "#dc2626") return "vencidas";
+    return "aldia";
+  };
   const hoy = hoyYmd();
   const pasaFiltro = (c, f) => {
     if (f === "archivados") return archivado(c);
@@ -282,7 +305,7 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
     .filter((c) => !filtroTecnico || String(c.tipo === "tecnico" ? c.tecnicoNombre : c.ordenInfo?.tecnico) === filtroTecnico)
     .filter((c) => coincide(c.titulo, c.sub, c.tecnicoNombre, c.ordenInfo?.codigo, c.ordenInfo?.nombre, c.ordenInfo?.tecnico,
       c.ordenInfo?.direccion, c.ordenInfo?.celular, c.ultimo?.texto, c.ultimo?.autor))
-    .sort((a, b) => (esperaMin(b) >= MIN_ESPERA_CLIENTE) - (esperaMin(a) >= MIN_ESPERA_CLIENTE)),
+    .sort((a, b) => RANGO[grupoDe(a)] - RANGO[grupoDe(b)]),
   [chats, filtro, filtroTecnico, busqueda, ahora, extrasHoy, ordenes]); // eslint-disable-line react-hooks/exhaustive-deps
   const directorio = (Array.isArray(tecnicosDirectorio) ? tecnicosDirectorio : []).filter((t) => coincide(t.nombre));
 
@@ -515,53 +538,48 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
                   : filtro === "archivados" ? "No hay chats archivados. Aquí pasan las órdenes liquidadas o canceladas."
                   : "No hay chats aquí."}
               </div>
-            ) : lista.map((c) => {
+            ) : lista.map((c, i) => {
               const esMio = norm(c.ultimo?.autor) === norm(autor);
               const esTec = c.tipo === "tecnico";
               const o = c.ordenInfo;
               const est = esTec ? null : estadoOrden(o, ahora);
               const at = atiende(c.key);
               const espera = esperaMin(c);
+              const g = grupoDe(c);
+              const cabecera = filtro !== "archivados" && (i === 0 || grupoDe(lista[i - 1]) !== g);
               return (
-                <button key={c.key} type="button" className={`cp-item${seleccion === c.key ? " sel" : ""}`} onClick={() => abrir(c.key)} style={itemBtn} title={c.titulo}>
-                  <span style={{ ...avatar, background: esTec ? "linear-gradient(135deg, #60a5fa, #2563eb)" : colorPara(o?.nombre || c.titulo) }}>
-                    {esTec ? iniciales(c.tecnicoNombre) : iniciales(o?.nombre)}
-                  </span>
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ flex: 1, minWidth: 0, fontSize: 15.5, fontWeight: c.count ? 700 : 500, color: "#111b21", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {esTec ? `👷 ${c.titulo}` : (o?.nombre || c.titulo)}
-                      </span>
-                      <span style={{ flexShrink: 0, fontSize: 12, color: c.count ? "#25d366" : "#667781", fontWeight: c.count ? 600 : 400 }}>{horaCorta(c.ultimo?.created_at)}</span>
+                <div key={c.key}>
+                  {cabecera && (
+                    <div style={{ padding: "8px 14px 4px", fontSize: 11, fontWeight: 800, letterSpacing: 0.3, textTransform: "uppercase", background: "#f8fafc", borderBottom: "1px solid #f0f2f5",
+                      color: g === "esperando" ? "#b91c1c" : g === "vencidas" ? "#dc2626" : "#64748b" }}>
+                      {GRUPOS[g]} · {lista.filter((x) => grupoDe(x) === g).length}
+                    </div>
+                  )}
+                  <button type="button" className={`cp-item${seleccion === c.key ? " sel" : ""}`} onClick={() => abrir(c.key)}
+                    style={{ ...itemBtn, borderLeft: `4px solid ${esTec ? "transparent" : colorEstado(est)}` }}
+                    title={[esTec ? c.titulo : o?.codigo, o?.nombre, est?.t, !esTec && cuandoVisita(o), o?.tecnico].filter(Boolean).join(" · ")}>
+                    <span style={{ ...avatar, background: esTec ? "linear-gradient(135deg, #60a5fa, #2563eb)" : colorPara(o?.nombre || c.titulo) }}>
+                      {esTec ? iniciales(c.tecnicoNombre) : iniciales(o?.nombre)}
                     </span>
-                    <span style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
-                      <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: c.count ? "#111b21" : "#667781", fontWeight: 400, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                        {!c.ultimo ? <i style={{ color: "#94a3b8" }}>Sin mensajes · clic para escribir</i>
-                          : <>{esMio ? "Tú" : String(c.ultimo?.autor_rol || "").toLowerCase() === "cliente" ? "👤 Cliente" : String(c.ultimo?.autor || "").split(" ")[0]}: {resumen(c.ultimo)}</>}
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: c.count ? 700 : 500, color: "#111b21", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {esTec ? `👷 ${c.titulo}` : (o?.nombre || c.titulo)}
+                        </span>
+                        <span style={{ flexShrink: 0, fontSize: 12, color: c.count ? "#25d366" : "#667781", fontWeight: c.count ? 600 : 400 }}>{horaCorta(c.ultimo?.created_at)}</span>
                       </span>
-                      {c.count > 0 && <span style={{ flexShrink: 0, minWidth: 21, height: 21, borderRadius: 11, padding: "0 6px", background: "#25d366", color: "#fff", fontSize: 12, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{c.count}</span>}
+                      <span style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 2 }}>
+                        <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: c.count ? "#111b21" : "#667781", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {!c.ultimo ? <i style={{ color: "#94a3b8" }}>Sin mensajes · clic para escribir</i>
+                            : <>{esMio ? "Tú" : String(c.ultimo?.autor_rol || "").toLowerCase() === "cliente" ? "👤 Cliente" : String(c.ultimo?.autor || "").split(" ")[0]}: {resumen(c.ultimo)}</>}
+                        </span>
+                        {at && <span title={norm(at.usuario) === norm(autor) ? "Lo atiendes tú" : `Lo atiende ${at.usuario}`} style={{ flexShrink: 0, fontSize: 13 }}>🙋</span>}
+                        {espera >= MIN_ESPERA_CLIENTE && <span title={`El cliente espera respuesta hace ${espera} min`} style={{ ...chip, flexShrink: 0, background: "#dc2626", color: "#fff" }}>⏰ {esperaCorta(espera)}</span>}
+                        {c.count > 0 && <span style={{ flexShrink: 0, minWidth: 20, height: 20, borderRadius: 10, padding: "0 6px", background: "#25d366", color: "#fff", fontSize: 11.5, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{c.count}</span>}
+                      </span>
                     </span>
-                    {!esTec && (
-                      <span style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3, flexWrap: "wrap" }}>
-                        {est && <span style={{ ...chip, background: est.bg, color: est.c }}>{est.t}</span>}
-                        {!esCerrada(o) && !o?.porCoordinarDesde && cuandoVisita(o) && <span style={{ ...chip, background: "#f1f5f9", color: "#475569" }}>{cuandoVisita(o)}</span>}
-                        <span style={{ fontSize: 10.5, color: "#94a3b8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flex: 1 }}>{o?.codigo}{o?.tecnico ? ` · ${String(o.tecnico).split(" ")[0]}` : ""}</span>
-                      </span>
-                    )}
-                    {(espera >= 0 || at) && (
-                      <span style={{ display: "flex", gap: 5, marginTop: 3, flexWrap: "wrap" }}>
-                        {espera >= 0 && (
-                          <span style={{ ...chip, background: espera >= MIN_ESPERA_CLIENTE ? "#dc2626" : "#dcfce7", color: espera >= MIN_ESPERA_CLIENTE ? "#fff" : "#15803d" }}>
-                            {espera >= MIN_ESPERA_CLIENTE ? `⏰ Cliente espera ${espera} min` : "👤 Cliente escribió · responder"}
-                          </span>
-                        )}
-                        {at && <span style={{ ...chip, background: norm(at.usuario) === norm(autor) ? "#ede9fe" : "#fef3c7", color: norm(at.usuario) === norm(autor) ? "#6d28d9" : "#92400e" }}>
-                          🙋 {norm(at.usuario) === norm(autor) ? "Lo atiendes tú" : `Atiende ${String(at.usuario).split(" ")[0]}`}
-                        </span>}
-                      </span>
-                    )}
-                  </span>
-                </button>
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -586,7 +604,7 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 16, fontWeight: 600, color: "#111b21", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "flex", alignItems: "center", gap: 8 }}>
                     <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{sel.tipo === "tecnico" ? `👷 ${sel.titulo}` : sel.titulo}</span>
-                    {estSel && <span style={{ ...chip, background: estSel.bg, color: estSel.c, flexShrink: 0 }}>{estSel.t}</span>}
+                    {estSel && !franjaEstado && <span style={{ ...chip, background: estSel.bg, color: estSel.c, flexShrink: 0 }}>{estSel.t}</span>}
                   </div>
                   <div style={{ fontSize: 12, color: "#64748b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {enLineaTxt && (
@@ -595,7 +613,7 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
                         {enLineaTxt.t}{sel.tipo !== "tecnico" ? " ·" : ""}
                       </span>
                     )}
-                    {sel.tipo === "tecnico" ? (enLineaTxt ? "" : "Chat con oficina") : [sel.ordenInfo?.tecnico && `Técnico: ${sel.ordenInfo.tecnico}`, cuandoVisita(sel.ordenInfo), sel.ordenInfo?.direccion].filter(Boolean).join(" · ")}
+                    {sel.tipo === "tecnico" ? (enLineaTxt ? "" : "Chat con oficina") : [sel.ordenInfo?.tecnico && `Técnico: ${sel.ordenInfo.tecnico}`, cuandoVisita(sel.ordenInfo)].filter(Boolean).join(" · ")}
                   </div>
                 </div>
                 {/* "Lo atiendo yo" */}
@@ -652,6 +670,7 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
                     tecnicosDirectorio={tecnicosDirectorio}
                     puedeGestionar={norm(autorRol) !== "tecnico"}
                     onReprogramar={() => setReprog(sel.ordenInfo)}
+                    reprogramarArriba={!!franjaEstado?.accion}
                     onCambiarTecnico={cambiarTecnico}
                   />
                 )}
@@ -688,7 +707,7 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
 const tarjeta = { background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: "8px 10px 10px", marginTop: 10, boxShadow: "0 1px 2px rgba(15,23,42,0.04)" };
 const tarjetaTit = { fontSize: 11, fontWeight: 800, color: "#64748b", letterSpacing: 0.3, textTransform: "uppercase", marginBottom: 4 };
 
-function PanelOrden({ o, est, tecnicosDirectorio, puedeGestionar, onReprogramar, onCambiarTecnico }) {
+function PanelOrden({ o, est, tecnicosDirectorio, puedeGestionar, onReprogramar, onCambiarTecnico, reprogramarArriba }) {
   const [verTodo, setVerTodo] = useState(false);
   const [cambiando, setCambiando] = useState(false);
   const [nuevoTec, setNuevoTec] = useState(o.tecnico || "");
@@ -715,18 +734,18 @@ function PanelOrden({ o, est, tecnicosDirectorio, puedeGestionar, onReprogramar,
   return (
     <div className="cp-scroll" style={{ width: 310, flexShrink: 0, boxSizing: "border-box", background: "#f8fafc", borderLeft: "1px solid #e2e8f0", overflowY: "auto", overflowX: "hidden", padding: 12 }}>
       <div style={{ fontSize: 11, fontWeight: 800, color: "#94a3b8", letterSpacing: 0.4, marginBottom: 6 }}>DATOS DE LA ORDEN</div>
-      <div style={{ fontSize: 15, fontWeight: 800, color: "#0f172a" }}>{o.nombre || "Cliente"}</div>
-      <div style={{ display: "flex", gap: 5, flexWrap: "wrap", margin: "6px 0 10px" }}>
+      <div style={{ display: "flex", gap: 5, flexWrap: "wrap", margin: "0 0 10px" }}>
         <span style={{ ...chip, background: "#f1f5f9", color: "#334155" }}>{o.codigo}</span>
-        {est && <span style={{ ...chip, background: est.bg, color: est.c }}>{est.t}</span>}
         {Number(o.reprogramaciones) > 0 && <span style={{ ...chip, background: "#faf5ff", color: "#7c3aed" }}>🔁 Reprog. ×{o.reprogramaciones}</span>}
       </div>
 
       {puedeGestionar && abierta && (
         <div style={{ display: "grid", gap: 6, marginBottom: 12 }}>
-          <button type="button" onClick={onReprogramar} style={{ ...accion, background: "#faf5ff", borderColor: "#d8b4fe", color: "#6b21a8" }}>
-            📅 {o.porCoordinarDesde ? "Poner fecha" : "Reprogramar"}
-          </button>
+          {!reprogramarArriba && (
+            <button type="button" onClick={onReprogramar} style={{ ...accion, background: "#faf5ff", borderColor: "#d8b4fe", color: "#6b21a8" }}>
+              📅 {o.porCoordinarDesde ? "Poner fecha" : "Reprogramar"}
+            </button>
+          )}
           {!cambiando ? (
             <button type="button" onClick={() => { setNuevoTec(o.tecnico || ""); setCambiando(true); }} style={{ ...accion, background: "#eff6ff", borderColor: "#bfdbfe", color: "#1d4ed8" }}>
               👷 Cambiar técnico
@@ -747,9 +766,7 @@ function PanelOrden({ o, est, tecnicosDirectorio, puedeGestionar, onReprogramar,
       )}
 
       <div style={tarjeta}>
-        <div style={tarjetaTit}>📅 Visita</div>
-        {fila("Técnico", o.tecnico || "Sin técnico")}
-        {fila("Cuándo", o.porCoordinarDesde ? "⏸ Por coordinar (el cliente avisará)" : [String(o.fechaActuacion || "").slice(0, 10), String(o.hora || "").slice(0, 5)].filter(Boolean).join(" · "))}
+        <div style={tarjetaTit}>🔧 Servicio</div>
         {fila("Tipo", o.tipoActuacion || o.orden)}
         {fila("Nodo", o.nodo)}
         {fila("Plan", o.velocidad)}
@@ -800,7 +817,7 @@ function PanelOrden({ o, est, tecnicosDirectorio, puedeGestionar, onReprogramar,
 
 const iconBtn = { width: 34, height: 34, borderRadius: 9, border: "none", background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, textDecoration: "none" };
 const itemBtn = { display: "flex", alignItems: "center", gap: 13, width: "100%", padding: "10px 14px", border: "none", borderBottom: "1px solid #f0f2f5", background: "#fff", cursor: "pointer", textAlign: "left", font: "inherit" };
-const avatar = { width: 48, height: 48, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 16, fontWeight: 600 };
+const avatar = { width: 42, height: 42, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 16, fontWeight: 600 };
 const vacio = { padding: "24px 16px", textAlign: "center", fontSize: 12.5, color: "#94a3b8" };
 const chip = { display: "inline-block", fontSize: 10.5, fontWeight: 800, borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap" };
 const btnTxt = { flexShrink: 0, height: 32, padding: "0 10px", borderRadius: 8, border: "1px solid", fontSize: 12, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
