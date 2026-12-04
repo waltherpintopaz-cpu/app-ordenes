@@ -200,6 +200,7 @@ const RUTAS_PROTEGIDAS_INTERNAS = new Set([
   "/api/diagnostico-servicio/suspender",
   "/api/diagnostico-servicio/activar",
   "/api/diagnostico-servicio/habilitar-secret",
+  "/api/diagnostico-servicio/cambiar-perfil",
   "/api/diagnostico-servicio/pausa",
   "/api/diagnostico-servicio/crear-secrets-lote",
   "/api/diagnostico-servicio/sync-router",
@@ -1238,6 +1239,42 @@ const habilitarSecretRouter = async ({ nodo, userPppoe }) => {
     const detail = formatErrorDetail(connection?.getSocketError?.() || error);
     const router = connection?.router;
     if (router) throw new Error(`No se pudo habilitar en ${router.nombre} (${router.host}:${router.port}): ${detail}`);
+    throw error;
+  } finally {
+    if (connection?.api) await closeRouterApiSafe(connection.api);
+  }
+};
+
+// 04-dic: cambio de plan desde Cobranza/CRM -> perfil PPP del secret (velocidad). Si reconectar, se cierra la
+// sesion activa para que el cliente vuelva a entrar ya con el perfil nuevo (corte de unos segundos).
+const cambiarPerfilRouter = async ({ nodo, userPppoe, profile, reconectar = true }) => {
+  let connection = null;
+  try {
+    connection = await connectRouterByNodo(nodo, userPppoe);
+    const { api, router } = connection;
+    const perfiles = await withTimeout(api.write("/ppp/profile/print", ["=.proplist=name"]), 15000, `Listar perfiles PPP en ${router.nombre}`);
+    if (!perfiles.some((p) => pickFirst(p.name) === profile)) throw new Error(`El perfil "${profile}" no existe en ${router.nombre}.`);
+    const secret = await loadSecretOnly({ api, router, userPppoe });
+    if (!secret) throw new Error(`No existe PPP Secret para ${userPppoe} en ${router.nombre}.`);
+    const id = pickFirst(secret[".id"], secret.id);
+    const antes = pickFirst(secret.profile);
+    let sesionesCerradas = 0;
+    if (antes !== profile) {
+      if (!id) throw new Error(`El PPP Secret de ${userPppoe} no trae .id en ${router.nombre}.`);
+      await withTimeout(api.write("/ppp/secret/set", [`=.id=${id}`, `=profile=${profile}`]), 10000, `Cambiar perfil de ${userPppoe} en ${router.nombre}`);
+      if (reconectar) {
+        const activos = await withTimeout(api.write("/ppp/active/print", ["=.proplist=.id,name"]), 15000, `Listar PPP Active en ${router.nombre}`).catch(() => []);
+        for (const a of activos.filter((x) => pickFirst(x.name) === userPppoe)) {
+          await withTimeout(api.write("/ppp/active/remove", [`=.id=${pickFirst(a[".id"], a.id)}`]), 10000, "Cerrar sesion PPP").then(() => sesionesCerradas++, () => {});
+        }
+      }
+    }
+    return { router: buildRouterInfo(router), userPppoe, antes, profile, cambiado: antes !== profile, sesionesCerradas,
+      message: antes === profile ? `${userPppoe} ya tenia el perfil ${profile}.` : `Perfil de ${userPppoe}: ${antes || "-"} -> ${profile}${sesionesCerradas ? " (sesion reiniciada)" : ""}.` };
+  } catch (error) {
+    const detail = formatErrorDetail(connection?.getSocketError?.() || error);
+    const router = connection?.router;
+    if (router) throw new Error(`No se pudo cambiar el perfil en ${router.nombre}: ${detail}`);
     throw error;
   } finally {
     if (connection?.api) await closeRouterApiSafe(connection.api);
@@ -4652,6 +4689,24 @@ const server = http.createServer(async (req, res) => {
       try {
         const result = await habilitarSecretRouter({ nodo, userPppoe });
         writeJson(res, 200, { ok: true, action: "habilitar-secret", nodo, userPppoe, result });
+      } catch (e) {
+        writeJson(res, 502, { ok: false, error: e?.message || String(e) });
+      }
+      return;
+    }
+
+    if (req.method === "POST" && req.url === "/api/diagnostico-servicio/cambiar-perfil") {
+      const body = await readJsonBody(req);
+      const nodo = String(body?.nodo || "").trim();
+      const userPppoe = String(body?.userPppoe || "").trim();
+      const profile = String(body?.profile || "").trim();
+      if (!nodo || !userPppoe || !profile) {
+        writeJson(res, 400, { ok: false, error: "Falta nodo, user PPPoE o perfil." });
+        return;
+      }
+      try {
+        const result = await cambiarPerfilRouter({ nodo, userPppoe, profile, reconectar: body?.reconectar !== false });
+        writeJson(res, 200, { ok: true, action: "cambiar-perfil", nodo, userPppoe, result });
       } catch (e) {
         writeJson(res, 502, { ok: false, error: e?.message || String(e) });
       }
