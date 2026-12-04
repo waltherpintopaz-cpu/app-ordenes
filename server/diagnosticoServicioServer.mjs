@@ -200,6 +200,7 @@ const RUTAS_PROTEGIDAS_INTERNAS = new Set([
   "/api/diagnostico-servicio/suspender",
   "/api/diagnostico-servicio/activar",
   "/api/diagnostico-servicio/habilitar-secret",
+  "/api/diagnostico-servicio/pausa",
   "/api/diagnostico-servicio/crear-secrets-lote",
   "/api/diagnostico-servicio/sync-router",
   "/api/diagnostico-servicio/sync-all",
@@ -1292,6 +1293,69 @@ const activarRouter = async ({ nodo, userPppoe, ip = "", mikrowispId = "" }) => 
       throw new Error(`No se pudo activar en ${router.nombre} (${router.host}:${router.port}): ${detail}`);
     }
     throw error;
+  } finally {
+    if (connection?.api) await closeRouterApiSafe(connection.api);
+  }
+};
+
+// ── Pausa del cliente (control parental del portal /mi, 04-dic-2026) ─────
+// Lista APARTE de "morosos": pausar/reanudar desde el portal nunca toca un corte por deuda (ni al reves).
+// Regla en /ip/firewall/raw (prerouting, antes del connection tracking y del fasttrack): corta al instante
+// incluso las conexiones ya abiertas. La entrada lleva timeout cuando la pausa tiene fin (1 hora, horario):
+// si el CRM se cae, el router la quita solo igual.
+const PAUSA_LIST = String(process.env.MIKROTIK_PAUSA_LIST || "pausa_cliente").trim() || "pausa_cliente";
+const PAUSA_REGLA_COMENTARIO = "Portal del cliente: pausa de internet (control parental) - lista pausa_cliente";
+const contarRos = async (api, ruta, filtros, label) => {
+  const c = await withTimeout(api.write(ruta, ["=count-only=", ...filtros]), 8000, label);
+  const ret = Array.isArray(c) ? (c[0]?.ret ?? c.ret) : c?.ret;
+  return ret != null ? Number(ret) : 0;
+};
+const asegurarReglaPausa = async (api) => {
+  if (await contarRos(api, "/ip/firewall/raw/print", [`?src-address-list=${PAUSA_LIST}`], "regla pausa")) return false;
+  const total = await contarRos(api, "/ip/firewall/raw/print", [], "reglas raw");
+  const args = ["=chain=prerouting", `=src-address-list=${PAUSA_LIST}`, "=action=drop", `=comment=${PAUSA_REGLA_COMENTARIO}`];
+  if (total > 0) {
+    const filas = await withTimeout(api.write("/ip/firewall/raw/print", ["=.proplist=.id"]), 10000, "ids raw");
+    const primero = pickFirst(filas?.[0]?.[".id"]);
+    if (primero) args.push(`=place-before=${primero}`);
+  }
+  await withTimeout(api.write("/ip/firewall/raw/add", args), 10000, "alta regla pausa");
+  return true;
+};
+const entradasPausa = async (api, ip) => {
+  if (!(await contarRos(api, "/ip/firewall/address-list/print", [`?list=${PAUSA_LIST}`, `?address=${ip}`], "conteo pausa"))) return [];
+  const filas = await withTimeout(api.write("/ip/firewall/address-list/print", [`?list=${PAUSA_LIST}`, `?address=${ip}`]), 10000, "lista pausa");
+  return Array.isArray(filas) ? filas : [];
+};
+// accion: "pausar" (segundos opcional = timeout), "reanudar", "estado"
+const pausaRouter = async ({ nodo, userPppoe, accion, segundos = 0 }) => {
+  let connection = null;
+  try {
+    connection = await connectRouterByNodo(nodo, userPppoe);
+    const { api, router } = connection;
+    const secret = await loadSecretOnly({ api, router, userPppoe });
+    if (!secret) throw new Error(`No existe PPP Secret para ${userPppoe} en ${router.nombre}.`);
+    const ip = resolveSecretRemoteAddress(secret, null);
+    if (!ip) throw new Error(`El PPP Secret de ${userPppoe} no tiene IP fija: no se puede pausar.`);
+    const previas = await entradasPausa(api, ip);
+    if (accion === "estado") return { router: buildRouterInfo(router), ip, pausado: previas.length > 0, timeout: pickFirst(previas[0]?.timeout) || null };
+    for (const row of previas) {
+      const id = pickFirst(row?.[".id"]);
+      if (id) await withTimeout(api.write("/ip/firewall/address-list/remove", [`=.id=${id}`]), 10000, "baja pausa");
+    }
+    let reglaCreada = false;
+    if (accion === "pausar") {
+      reglaCreada = await asegurarReglaPausa(api);
+      const args = [`=list=${PAUSA_LIST}`, `=address=${ip}`, `=comment=pausa:${userPppoe}`];
+      const seg = Math.floor(Number(segundos) || 0);
+      if (seg > 0) args.push(`=timeout=${Math.min(seg, 7 * 86400)}s`);
+      await withTimeout(api.write("/ip/firewall/address-list/add", args), 10000, "alta pausa");
+    }
+    return { router: buildRouterInfo(router), ip, pausado: accion === "pausar", quitadas: previas.length, reglaCreada };
+  } catch (error) {
+    const detail = formatErrorDetail(connection?.getSocketError?.() || error);
+    const router = connection?.router;
+    throw new Error(router ? `Pausa en ${router.nombre}: ${detail}` : detail);
   } finally {
     if (connection?.api) await closeRouterApiSafe(connection.api);
   }
@@ -4069,7 +4133,7 @@ const server = http.createServer(async (req, res) => {
       writeJson(res, 200, {
         ok: true,
         service: "diagnostico-servicio",
-        build: "2026-11-17 inventario-nodo",
+        build: "2026-12-04 pausa-portal",
         source: supabaseRouters ? "supabase" : "env",
         addressList: MOROSOS_ADDRESS_LIST,
         mikrowisp: {
@@ -4590,6 +4654,24 @@ const server = http.createServer(async (req, res) => {
         writeJson(res, 200, { ok: true, action: "habilitar-secret", nodo, userPppoe, result });
       } catch (e) {
         writeJson(res, 502, { ok: false, error: e?.message || String(e) });
+      }
+      return;
+    }
+
+    if (req.method === "POST" && req.url === "/api/diagnostico-servicio/pausa") {
+      const body = await readJsonBody(req);
+      const nodo = String(body?.nodo || "").trim();
+      const userPppoe = String(body?.userPppoe || "").trim();
+      const accion = String(body?.accion || "").trim();
+      if (!nodo || !userPppoe || !["pausar", "reanudar", "estado"].includes(accion)) {
+        writeJson(res, 400, { ok: false, error: "nodo, userPppoe y accion (pausar/reanudar/estado) son requeridos." });
+        return;
+      }
+      try {
+        const result = await pausaRouter({ nodo, userPppoe, accion, segundos: body?.segundos });
+        writeJson(res, 200, { ok: true, accion, nodo, userPppoe, result });
+      } catch (e) {
+        writeJson(res, 200, { ok: false, error: e.message || String(e) });
       }
       return;
     }
