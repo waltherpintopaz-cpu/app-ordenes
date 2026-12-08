@@ -57,12 +57,12 @@ const readJsonBody = async (req) => {
 // Xtream cuenta conexiones, no pantallas: un solo TV LG/MaxPlayer abre 2-3
 // conexiones a la vez y dos equipos de la misma casa se botaban entre si cada
 // ~30 s (los "cortes"). Todo el que crea/cambia cuentas (paneles AM/DIM, CRM,
-// bots) manda las pantallas contratadas (1-5); aqui se les da margen 2n+1.
+// bots) manda las pantallas contratadas (1-5); aqui se les da margen 3n+1 (1->4 cubre ~98% del zapeo con MaxPlayer 1.1.199).
 // El control de cuenta compartida es por IPs distintas (ips_24h), no por esto.
 const conexionesXtream = (pantallas) => {
   const n = Number(pantallas);
   if (!Number.isFinite(n) || n < 1 || n > 5) return pantallas;
-  return 2 * Math.round(n) + 1;
+  return 3 * Math.round(n) + 1;
 };
 const conMargenPantallas = (path, body) => {
   if (!body || body.max_connections == null) return body;
