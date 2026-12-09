@@ -5230,6 +5230,9 @@ const transferirOrdenADim = async (orden) => {
     const payload = {};
     for (const [k, v] of Object.entries(orden)) if (!TRANSFER_DIM_CAMPOS_EXCLUIDOS.has(k)) payload[k] = v;
     payload.empresa = "DIM";
+    // El horario ya se valido al crearla en Americanet: que el bloqueo de choque
+    // de horario de DIM (trigger ordenes_validar_horario) no trabe el traspaso.
+    if (payload.tecnico && payload.hora) payload.forzar_horario_motivo = `Traspaso desde Americanet (${orden.codigo})`;
     // Control de choque de usuario PPPoE: si en DIM ese usuario ya lo tiene
     // OTRO cliente (otro DNI), se le asigna solo el siguiente libre del nodo
     // (max+1 entre lo usado en DIM y en Americanet) y se deja anotado en la

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../supabaseClient";
+import AgendaTecnicoDia from "./AgendaTecnicoDia";
 
 // Reprogramar orden (web). Misma RPC que la app movil: cambia hora, dia+hora o
 // la deja "Por coordinar" (sin fecha). Deja historial + mensaje en el chat.
@@ -67,6 +68,8 @@ export default function ReprogramarOrdenModal({ orden, onClose, onListo, autor, 
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const [historial, setHistorial] = useState([]);
+  const [choque, setChoque] = useState(null); // choque de horario visto en la agenda (AM + DIM)
+  const esAdmin = /administrador/i.test(String(autorRol || ""));
 
   useEffect(() => {
     if (!orden) return;
@@ -95,9 +98,18 @@ export default function ReprogramarOrdenModal({ orden, onClose, onListo, autor, 
       if (!fechaFinal || fechaFinal < hoy) return setError("Elige una fecha de hoy en adelante.");
     }
     if (motivo === "Otro" && !nota.trim()) return setError("Escribe el motivo en la nota.");
+    // 09-dic: no encima de otro trabajo del tecnico; un admin puede forzar con motivo
+    const forzar = async (texto) => {
+      if (!esAdmin) throw new Error(texto + " Elige un hueco libre de la agenda.");
+      const m = window.prompt(texto + "\n\nEres administrador: si igual quieres esa hora, escribe el motivo (queda registrado). Cancelar = no guardar.");
+      if (!m || !m.trim()) throw new Error("No se guardó: la hora choca con otro trabajo del técnico.");
+      const { error: e2 } = await supabase.from("ordenes").update({ forzar_horario_motivo: m.trim().slice(0, 200) + " (panel: " + (autor || "") + ")", forzar_horario_at: new Date().toISOString() }).eq("id", Number(orden.id));
+      if (e2) throw e2;
+    };
     setGuardando(true);
     try {
-      const { data, error: err } = await supabase.rpc("reprogramar_orden", {
+      if (tipo !== "sin_fecha" && choque) await forzar(choque);
+      const llamar = () => supabase.rpc("reprogramar_orden", {
         p_orden_id: Number(orden.id),
         p_tipo: tipo,
         p_fecha: tipo === "sin_fecha" ? null : fechaFinal,
@@ -107,6 +119,11 @@ export default function ReprogramarOrdenModal({ orden, onClose, onListo, autor, 
         p_autor: autor || "",
         p_autor_rol: autorRol || "",
       });
+      let { data, error: err } = await llamar();
+      if (err && /HORARIO_OCUPADO/.test(String(err.message || ""))) {
+        await forzar("Choque de horario: " + String(err.message).replace(/^[\s\S]*HORARIO_OCUPADO:\s*/, ""));
+        ({ data, error: err } = await llamar());
+      }
       if (err) throw err;
       let avisoWa = "";
       if (avisar) {
@@ -168,6 +185,11 @@ export default function ReprogramarOrdenModal({ orden, onClose, onListo, autor, 
         {opcion("hora", "Cambiar solo la hora (hoy)", (
           <input type="time" value={hora} onChange={(e) => setHora(e.target.value)} style={{ ...inp, width: 140 }} />
         ))}
+        {tipo !== "sin_fecha" && orden.tecnico ? (
+          <div style={{ marginBottom: 10 }}>
+            <AgendaTecnicoDia tecnico={orden.tecnico} fecha={tipo === "hora" ? hoy : fecha} hora={hora} tipo={orden.tipoActuacion || orden.orden} excluirId={orden.id} onHora={setHora} onChoque={setChoque} />
+          </div>
+        ) : null}
         {!porCoordinar && opcion("sin_fecha", "Sin fecha — el cliente se comunicará", (
           <div style={{ fontSize: 12, color: "#6b21a8" }}>Sale de la lista del técnico y queda en "⏸ Por coordinar" hasta que se le ponga fecha.</div>
         ))}

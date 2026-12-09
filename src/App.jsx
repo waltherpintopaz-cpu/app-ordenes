@@ -12,6 +12,7 @@ import ChatsPage from "./components/ChatsPage";
 import ReglasTecnicosPanel from "./components/ReglasTecnicosPanel";
 import { TPL_BIENVENIDA, LINEA_LINK_WIFI, esInstalacion, linkWifi, bloqueWifi } from "./services/mensajesCliente";
 import ReprogramarOrdenModal, { diasPorCoordinar } from "./components/ReprogramarOrdenModal";
+import AgendaTecnicoDia from "./components/AgendaTecnicoDia";
 import ChatOrdenesFlotante from "./components/ChatOrdenesFlotante";
 import ClienteChatHistorial from "./components/ClienteChatHistorial";
 import VpnAccesosPanel from "./components/VpnAccesosPanel";
@@ -2792,6 +2793,8 @@ export default function App() {
   useEffect(() => { aplicarNodosConfigWeb().then(() => setNodosConfigVersion((v) => v + 1)); }, []);
   const [orden, setOrden] = useState(buildInitialOrder());
   const [ordenEditandoId, setOrdenEditandoId] = useState(null);
+  // texto del choque de horario que ve la agenda del tecnico (AM + DIM); null = libre
+  const choqueAgendaRef = useRef(null);
   // ── Automatizacion Mikrowisp Nod_04 al crear orden (piloto, panel web) ──
   const [mkwPerfilesOrdenApp, setMkwPerfilesOrdenApp] = useState([]);
   const [mkwRedesOrdenApp, setMkwRedesOrdenApp] = useState([]);
@@ -11933,7 +11936,23 @@ export default function App() {
           }
         };
         let payloadActual = payload; // sigue el payload realmente vigente a traves de los reintentos
+        // 09-dic: no se agenda encima de otro trabajo del tecnico (AM + DIM). La base tambien lo
+        // bloquea (trigger ordenes_validar_horario). Un administrador puede forzar con motivo.
+        const pedirForzado = (texto) => {
+          if (!esAdminSesion) throw new Error(`${texto}\n\nElige otra hora (toca un hueco libre en la agenda del técnico) u otro técnico.`);
+          const m = window.prompt(`${texto}\n\nEres administrador: si igual quieres agendarla a esa hora, escribe el motivo (queda registrado). Cancelar = no guardar.`);
+          if (!m || !m.trim()) throw new Error("No se guardó: la hora choca con otro trabajo del técnico.");
+          payloadActual = { ...payloadActual, forzar_horario_motivo: `${m.trim().slice(0, 200)} (panel: ${usuarioSesion?.nombre || ""})`, forzar_horario_at: new Date().toISOString() };
+        };
+        const estadoAbierto = /^(pendiente|en proceso)$/i.test(String(payloadActual.estado || ""));
+        // al editar, solo si cambio tecnico / fecha / hora (los choques viejos no se tocan)
+        const cambioAgenda = !isEdit || String(current.tecnico || "") !== String(payloadActual.tecnico || "") || String(current.fechaActuacion || "") !== String(payloadActual.fecha_actuacion || "") || String(current.hora || "").slice(0, 5) !== String(payloadActual.hora || "").slice(0, 5);
+        if (choqueAgendaRef.current && payloadActual.hora && estadoAbierto && cambioAgenda) pedirForzado(choqueAgendaRef.current);
         let res = await doSave(payloadActual);
+        if (res.error && /HORARIO_OCUPADO/.test(String(res.error.message || ""))) {
+          pedirForzado("Choque de horario: " + String(res.error.message).replace(/^[\s\S]*HORARIO_OCUPADO:\s*/, ""));
+          res = await doSave(payloadActual);
+        }
         if (res.error) {
           // Si hay colisión de código en INSERT, regenerar desde la DB y reintentar
           const isDuplicateCode = !isEdit && (res.error?.code === "23505" || /duplicate key/i.test(String(res.error?.message || "")));
@@ -19949,6 +19968,21 @@ export default function App() {
                       ))}
                     </select>
                   </div>
+
+                  {orden.tecnico && orden.fechaActuacion ? (
+                    <div style={{ gridColumn: "1 / -1" }}>
+                      <AgendaTecnicoDia
+                        tecnico={orden.tecnico}
+                        fecha={orden.fechaActuacion}
+                        hora={orden.hora}
+                        tipo={orden.tipoActuacion}
+                        excluirId={ordenEditandoId}
+                        onHora={(h) => handleChange("hora", h)}
+                        onChoque={(t) => { choqueAgendaRef.current = t; }}
+                        isDark={isDark}
+                      />
+                    </div>
+                  ) : null}
 
                   {["Instalacion Internet", "Instalacion Internet y Cable", "Instalacion TV", "Incidencia Internet", "Traslado"].includes(orden.tipoActuacion) && (
                     <div
