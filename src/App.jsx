@@ -13,6 +13,7 @@ import ReglasTecnicosPanel from "./components/ReglasTecnicosPanel";
 import { TPL_BIENVENIDA, LINEA_LINK_WIFI, esInstalacion, linkWifi, bloqueWifi } from "./services/mensajesCliente";
 import ReprogramarOrdenModal, { diasPorCoordinar } from "./components/ReprogramarOrdenModal";
 import AgendaTecnicoDia from "./components/AgendaTecnicoDia";
+import { BotonPermisoTecnico } from "./components/PermisoEdicionTecnico";
 import ChatOrdenesFlotante from "./components/ChatOrdenesFlotante";
 import ClienteChatHistorial from "./components/ClienteChatHistorial";
 import VpnAccesosPanel from "./components/VpnAccesosPanel";
@@ -20893,6 +20894,7 @@ export default function App() {
                                         Editar liq.
                                       </button>
                                     )}
+                                    {esAdminSesion && <BotonPermisoTecnico liquidacion={item} usuario={usuarioSesion} isDark={isDark} compacto />}
                                     {esAdminSesion && (
                                       <button onClick={() => void editarOrdenDesdeHistorial(item)} style={{ padding: "5px 10px", background: isDark ? "#1e2b45" : "#EEF2FF", border: isDark ? "1px solid #3a4d78" : "1px solid #C7D2FE", borderRadius: 8, fontSize: 11, fontWeight: 600, color: isDark ? "#a5b8ea" : "#3730A3", cursor: "pointer" }} title="Corregir datos de la orden (nodo, usuario, etc.)">
                                         Editar orden
@@ -30706,6 +30708,7 @@ export default function App() {
                       <Edit3 size={14} /> Editar
                     </button>
                   ) : null}
+                  {esAdminSesion ? <BotonPermisoTecnico liquidacion={LQ} usuario={usuarioSesion} isDark={isDark} cargarAlMontar /> : null}
                 </div>
               </div>
 
