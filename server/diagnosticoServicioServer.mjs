@@ -1216,10 +1216,12 @@ const suspenderRouter = async ({ nodo, userPppoe, comentario = "" }) => {
 // Habilitar el PPP Secret del cliente si esta deshabilitado (disabled=yes -> no). Pedido
 // 16-nov-2026 para los nodos sin Mikrowisp (Nod_05/06): boton en el CRM. Solo habilita,
 // nunca deshabilita; si ya estaba habilitado no toca nada.
-const habilitarSecretRouter = async ({ nodo, userPppoe }) => {
+// routerKey (opcional, 12-dic): habilitar en un admin concreto (ej. "tiabaya" / "nod03_nuevo")
+// cuando el usuario existe en los dos y el enrutado por VLAN elegiria el otro.
+const habilitarSecretRouter = async ({ nodo, userPppoe, routerKey = "" }) => {
   let connection = null;
   try {
-    connection = await connectRouterByNodo(nodo, userPppoe);
+    connection = routerKey ? await connectRouterByKey(routerKey) : await connectRouterByNodo(nodo, userPppoe);
     const { api, router } = connection;
     const secret = await loadSecretOnly({ api, router, userPppoe });
     if (!secret) throw new Error(`No existe PPP Secret para ${userPppoe} en ${router.nombre}.`);
@@ -4687,7 +4689,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       try {
-        const result = await habilitarSecretRouter({ nodo, userPppoe });
+        const result = await habilitarSecretRouter({ nodo, userPppoe, routerKey: String(body?.routerKey || "").trim() });
         writeJson(res, 200, { ok: true, action: "habilitar-secret", nodo, userPppoe, result });
       } catch (e) {
         writeJson(res, 502, { ok: false, error: e?.message || String(e) });
