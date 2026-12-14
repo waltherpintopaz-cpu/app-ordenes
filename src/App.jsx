@@ -29128,6 +29128,7 @@ export default function App() {
                             onChange={(e) => actualizarEquipo(index, "accion", e.target.value)}
                           >
                             <option>Instalado</option>
+                            <option>Repetidor</option>
                             <option>Retirado</option>
                             <option>Reemplazado</option>
                             <option>Devuelto</option>
