@@ -1202,6 +1202,8 @@ function deserializeLiquidacionFromSupabase(row = {}) {
       const ts = raw ? new Date(raw).getTime() : NaN;
       return Number.isFinite(ts) ? ts : 0;
     })(),
+    // 14-dic: dia real del trabajo (la app lo pide si se liquida otro dia). Los reportes cuentan por esta fecha.
+    fechaTrabajoISO: /^\d{4}-\d{2}-\d{2}/.test(String(row.fecha_trabajo || "")) ? String(row.fecha_trabajo).slice(0, 10) : "",
     tipoActuacion: String(row.tipo_actuacion || "").trim(),
     dni: String(row.dni || "").trim(),
     nombre: String(row.nombre || row.cliente || "").trim(),
@@ -15061,7 +15063,7 @@ export default function App() {
     const q = reporteBusqueda.trim().toLowerCase();
     return liquidaciones
       .filter((item) => {
-        const fechaLiq = item.fechaLiquidacionISO || item.fechaLiquidacion;
+        const fechaLiq = item.fechaTrabajoISO || item.fechaLiquidacionISO || item.fechaLiquidacion;
         const fechaOrden = ordenesFechaActuacionPorId.get(Number(item.ordenOriginalId));
         const fechaUsar = reporteUsarFechaOrden ? (fechaOrden || fechaLiq) : fechaLiq;
         return fechaDentroDeRango(fechaUsar, reporteDesde, reporteHasta);
@@ -15117,7 +15119,7 @@ export default function App() {
         );
       })
       .sort((a, b) => {
-        if (!reporteUsarFechaOrden) return (a.fechaLiquidacionTs || 0) - (b.fechaLiquidacionTs || 0);
+        if (!reporteUsarFechaOrden) return String(a.fechaTrabajoISO || "").localeCompare(String(b.fechaTrabajoISO || "")) || (a.fechaLiquidacionTs || 0) - (b.fechaLiquidacionTs || 0);
         const fa = ordenesFechaActuacionPorId.get(Number(a.ordenOriginalId));
         const fb = ordenesFechaActuacionPorId.get(Number(b.ordenOriginalId));
         const ta = fa ? new Date(fa).getTime() : (a.fechaLiquidacionTs || 0);
@@ -15721,7 +15723,7 @@ export default function App() {
       // opcion en el filtro (caso raro: tecnico liquida en fecha distinta a
       // la actuacion real).
       const fechaOrdenItem = ordenesFechaActuacionPorId.get(Number(item.ordenOriginalId));
-      const fechaISO = (reporteUsarFechaOrden && fechaOrdenItem) || item.fechaLiquidacionISO || "";
+      const fechaISO = (reporteUsarFechaOrden && fechaOrdenItem) || item.fechaTrabajoISO || item.fechaLiquidacionISO || "";
       let fechaCorta = fechaISO;
       if (/^\d{4}-\d{2}-\d{2}$/.test(fechaISO)) {
         const [y, m, d] = fechaISO.split("-");
@@ -20884,7 +20886,12 @@ export default function App() {
                                 <td style={{ whiteSpace: "normal", minWidth: 160, fontWeight: 600, color: isDark ? "#e6ecf7" : "#0F172A" }}>{item.nombre || "—"}</td>
                                 <td style={{ color: isDark ? "#93a2bd" : "#64748B" }}>{item.dni || "-"}</td>
                                 <td style={{ color: isDark ? "#93a2bd" : "#64748B" }}>{item.liquidacion?.tecnicoLiquida || item.tecnico || "-"}</td>
-                                <td style={{ color: isDark ? "#93a2bd" : "#64748B" }}>{item.fechaLiquidacion}</td>
+                                <td style={{ color: isDark ? "#93a2bd" : "#64748B" }}>
+                                  {item.fechaLiquidacion}
+                                  {item.fechaTrabajoISO && item.fechaLiquidacionISO && item.fechaTrabajoISO !== item.fechaLiquidacionISO && (
+                                    <div title="Día en que se hizo el trabajo" style={{ fontSize: 10.5, fontWeight: 700, color: "#B45309" }}>Trabajo: {item.fechaTrabajoISO.split("-").reverse().slice(0, 2).join("/")}</div>
+                                  )}
+                                </td>
                                 <td>
                                   <span style={{ background: resColor + "18", color: resColor, border: `1px solid ${resColor}40`, borderRadius: 999, padding: "2px 9px", fontSize: 10.5, fontWeight: 700 }}>{resultado}</span>
                                 </td>
@@ -30853,6 +30860,34 @@ export default function App() {
                   <Field icon={Hash} label="Código etiqueta" value={LQ.liquidacion?.codigoEtiqueta} mono />
                   <Field icon={ScanLine} label="SN ONU" value={LQ.liquidacion?.snOnu} mono />
                   <Field icon={Box} label="Caja NAP" value={LQ.liquidacion?.cajaNap} />
+                  {/* 14-dic: dia real del trabajo; el admin lo corrige si el tecnico se equivoco */}
+                  {(() => {
+                    const ft = LQ.fechaTrabajoISO || LQ.fechaLiquidacionISO || "";
+                    const dias = ft && LQ.fechaLiquidacionISO ? Math.round((new Date(LQ.fechaLiquidacionISO) - new Date(ft)) / 86400000) : 0;
+                    const guardarFt = async (ymd) => {
+                      if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd) || ymd === ft) return;
+                      const { error } = await supabase.from("liquidaciones").update({ fecha_trabajo: ymd }).eq("id", LQ.id);
+                      if (error) { alert("No se pudo cambiar la fecha del trabajo: " + error.message); return; }
+                      setLiquidaciones((prev) => (prev || []).map((x) => (String(x?.id) === String(LQ.id) ? { ...x, fechaTrabajoISO: ymd } : x)));
+                      setLiquidacionSeleccionada((prev) => (prev && String(prev.id) === String(LQ.id) ? { ...prev, fechaTrabajoISO: ymd } : prev));
+                    };
+                    const fmt = (ymd) => (/^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd.split("-").reverse().join("/") : ymd || "-");
+                    return (
+                      <div style={{ display: "flex", gap: 10, padding: "10px 12px", background: dias > 0 ? (isDark ? "#2a2410" : "#FFFBEB") : (isDark ? "#16213a" : "#F8FAFC"), borderRadius: 10, border: dias > 0 ? "1px solid #FCD34D" : (isDark ? "1px solid #223252" : "1px solid #EEF2F7") }}>
+                        <div style={{ color: dias > 0 ? "#B45309" : (isDark ? "#7fa1d4" : "#64748B"), flexShrink: 0, marginTop: 1 }}><Calendar size={15} /></div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: isDark ? "#93a2bd" : "#94A3B8", marginBottom: 2 }}>Fecha del trabajo</div>
+                          {esAdminSesion ? (
+                            <input type="date" value={ft} max={new Date().toLocaleDateString("sv-SE", { timeZone: "America/Lima" })} onChange={(e) => guardarFt(e.target.value)}
+                              style={{ fontSize: 13.5, fontWeight: 600, padding: "2px 6px", borderRadius: 6, border: isDark ? "1px solid #334155" : "1px solid #CBD5E1", background: isDark ? "#0f172a" : "#fff", color: isDark ? "#e6ecf7" : "#0F172A" }} />
+                          ) : (
+                            <div style={{ fontSize: 13.5, fontWeight: 600, color: isDark ? "#e6ecf7" : "#0F172A" }}>{fmt(ft)}</div>
+                          )}
+                          {dias > 0 && <div style={{ fontSize: 11, fontWeight: 700, color: "#B45309", marginTop: 3 }}>Liquidada {dias} día{dias === 1 ? "" : "s"} después</div>}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <Field icon={Calendar} label="Fecha liquidación" value={LQ.fechaLiquidacion} />
                   {LQ.liquidacion?.parametro && <Field icon={Cpu} label="Parámetro" value={LQ.liquidacion.parametro} />}
                   <div style={{ gridColumn: "1 / -1" }}>
