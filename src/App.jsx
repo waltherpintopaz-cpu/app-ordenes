@@ -15099,9 +15099,10 @@ export default function App() {
         // liquidacion como No viable / Reprogramada / No se encontro al cliente /
         // Pendiente por material. Registros antiguos sin este campo (por
         // defecto "Liquidada") se siguen contando.
-        const resultado = String(item.liquidacion?.resultadoFinal || "").trim();
-        const NO_COMPLETADOS = ["No viable", "Reprogramada", "No se encontró al cliente", "Pendiente por material"];
-        return !NO_COMPLETADOS.includes(resultado);
+        // 14-dic: lista de SOLO completadas (antes se excluia una lista y "No se encontro al cliente" -- como se
+        // guarda en la base, sin tilde -- se colaba en el reporte). Sin tildes ni mayusculas para comparar.
+        const resultado = String(item.liquidacion?.resultadoFinal || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+        return resultado === "" || resultado === "completada" || resultado === "liquidada";
       })
       .filter((item) => {
         if (!q) return true;
