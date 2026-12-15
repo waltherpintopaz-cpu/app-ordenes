@@ -3509,6 +3509,8 @@ export default function App() {
     orden.tipoActuacion === "Instalacion Internet" ||
     orden.tipoActuacion === "Instalacion Internet y Cable";
   const mostrarCamposUsuario = true;
+  // 14-dic: instalacion solo de cable (TV): sin usuario/clave PPPoE
+  const esSoloTvOrden = String(orden.tipoActuacion || "") === "Instalacion TV";
   const hasText = (v) => Boolean(String(v || "").trim());
   const checklistCrearOrden = [
     // Paso 1: Datos de la orden
@@ -3536,8 +3538,10 @@ export default function App() {
     ...(mostrarCamposUsuario
       ? [
           { key: "nodo", ok: hasText(orden.nodo), label: "Nodo" },
-          { key: "usuarioNodo", ok: hasText(orden.usuarioNodo), label: "Usuario" },
-          { key: "passwordUsuario", ok: hasText(orden.passwordUsuario), label: "Contraseña" },
+          ...(esSoloTvOrden ? [] : [
+            { key: "usuarioNodo", ok: hasText(orden.usuarioNodo), label: "Usuario" },
+            { key: "passwordUsuario", ok: hasText(orden.passwordUsuario), label: "Contraseña" },
+          ]),
         ]
       : []),
 
@@ -8208,7 +8212,7 @@ export default function App() {
       const passwordSugerido = sugerirPasswordPorNodo(nextNodo, prev.dni);
       const empresaAuto = ordenEditandoId ? (prev.empresa || empresaPorNodo(nextNodo)) : "Americanet";
       const vlanAuto = VLAN_POR_NODO_WEB[nextNodo] || "";
-      if (String(prev.generarUsuario || "").toUpperCase() !== "SI") {
+      if (String(prev.generarUsuario || "").toUpperCase() !== "SI" || String(prev.tipoActuacion || "") === "Instalacion TV") {
         return { ...prev, nodo: nextNodo, empresa: empresaAuto, vlan: vlanAuto, passwordUsuario: passwordSugerido || prev.passwordUsuario };
       }
       const sugerido = sugerirUsuarioPorNodo(nextNodo, usuariosNodoUsados, usuariosNodoHabilitadosManual, usuariosNodoBloqueadosSet);
@@ -11755,7 +11759,7 @@ export default function App() {
     // Chequeo en vivo contra la base de datos (no solo lo cargado en este navegador):
     // por si dos personas guardan casi al mismo tiempo y el estado local aun no se
     // actualizo via Realtime. Ultimo seguro antes de duplicar un usuario de nodo.
-    if (mostrarCamposUsuario && orden.usuarioNodo.trim() && isSupabaseConfigured) {
+    if (mostrarCamposUsuario && !esSoloTvOrden && orden.usuarioNodo.trim() && isSupabaseConfigured) {
       const usuarioChequear = orden.usuarioNodo.trim();
       // Sin escapar, un "%" o "_" literal en el usuario de nodo (tipeo, o un
       // formato de usuario que los use) se interpretaba como comodin de
@@ -11907,6 +11911,7 @@ export default function App() {
     const ordenLocal = {
       ...current,
       ...orden,
+      ...(esSoloTvOrden ? { generarUsuario: "NO", usuarioNodo: "", passwordUsuario: "", vlan: "" } : {}),
       empresa: !ordenEditandoId && orden.empresa === "DIM" ? "Americanet" : orden.empresa,
       descripcion: descripcionFinal,
       codigoAbonado: codigoAbonadoOrden,
@@ -19463,6 +19468,7 @@ export default function App() {
                         </div>
                       )}
 
+                      {!esSoloTvOrden && (<>
                       <div style={{ position: "relative" }}>
                         <label style={labelStyle}>Usuario{NODOS_MKW_AUTO_WEB.includes(orden.nodo) && (
                           <span style={{ marginLeft: 8, fontSize: 10, fontFamily: "monospace", fontWeight: 700, padding: "3px 7px", borderRadius: 6,
@@ -19548,6 +19554,7 @@ export default function App() {
                         <label style={labelStyle}>Contraseña</label>
                         <input style={inputStyle} value={orden.passwordUsuario} onChange={(e) => handleChange("passwordUsuario", e.target.value)} placeholder="Contraseña" />
                       </div>
+                      </>)}
                     </>
                   )}
                   {clienteEnDB && (
