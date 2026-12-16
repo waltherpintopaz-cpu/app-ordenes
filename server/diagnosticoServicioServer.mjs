@@ -3780,6 +3780,9 @@ async function calcularCruceMacInterno() {
   }
 }
 
+// lineas PPPoE midiendose ahora mismo (trafico en vivo del CRM)
+const TRAFICO_VIVO_ACTIVOS = new Set();
+
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === "OPTIONS") {
@@ -3796,6 +3799,81 @@ const server = http.createServer(async (req, res) => {
         writeJson(res, 401, { ok: false, error: "No autorizado." });
         return;
       }
+    }
+
+    // GET /api/diagnostico-servicio/trafico-vivo?nodo=Nod_01&user=xxx&seg=60 (15-dic, CRM)
+    // Trafico en vivo de la sesion PPPoE del cliente, 1 dato por segundo, como stream SSE.
+    // Solo lectura: /interface/monitor-traffic sobre <pppoe-usuario> del router donde esta conectado.
+    // En el servidor PPPoE: tx = lo que BAJA el cliente, rx = lo que SUBE. Se corta solo a los "seg"
+    // (max 120) o cuando el que mira cierra. Maximo 1 stream por usuario y 8 en total.
+    if (req.method === "GET" && String(req.url || "").split("?")[0] === "/api/diagnostico-servicio/trafico-vivo") {
+      const q = new URL(req.url, "http://localhost").searchParams;
+      const nodo = String(q.get("nodo") || "").trim();
+      const userPppoe = String(q.get("user") || "").trim();
+      const seg = Math.min(120, Math.max(5, Number(q.get("seg")) || 60));
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+        "Access-Control-Allow-Origin": "*",
+      });
+      const enviar = (evento, datos) => { try { res.write(`event: ${evento}\ndata: ${JSON.stringify(datos)}\n\n`); } catch { /* cerrado */ } };
+      const clave = userPppoe.toLowerCase();
+      if (!nodo || !userPppoe || !/^[A-Za-z0-9_@.\-]{1,64}$/.test(userPppoe)) { enviar("error", { error: "Falta nodo o usuario PPPoE válido." }); res.end(); return; }
+      if (TRAFICO_VIVO_ACTIVOS.has(clave) || TRAFICO_VIVO_ACTIVOS.size >= 8) { enviar("error", { error: TRAFICO_VIVO_ACTIVOS.has(clave) ? "Ya se está midiendo esta línea en otra pantalla." : "Hay muchas mediciones abiertas, intenta en un momento." }); res.end(); return; }
+      TRAFICO_VIVO_ACTIVOS.add(clave);
+      let connection = null;
+      let stream = null;
+      let terminado = false;
+      let reloj = null;
+      const terminar = async (motivo) => {
+        if (terminado) return;
+        terminado = true;
+        clearTimeout(reloj);
+        TRAFICO_VIVO_ACTIVOS.delete(clave);
+        if (stream) await stream.stop().catch(() => {});
+        if (connection?.api) await closeRouterApiSafe(connection.api);
+        if (motivo) enviar("fin", { motivo });
+        try { res.end(); } catch { /* noop */ }
+      };
+      res.on("close", () => { terminar(null); });
+      try {
+        const estado = await queryRouter({ nodo, userPppoe });
+        if (estado?.estado !== "conectado") {
+          enviar("error", { error: "El cliente no está conectado ahora: no hay tráfico que medir.", estado: estado?.estado || null, ultima_desconexion: estado?.lastLoggedOut || null });
+          await terminar(null);
+          return;
+        }
+        const routers = (await loadRoutersConfigFromSupabase()) || buildEnvRouters();
+        const router = Object.values(routers).find((r) => r.id === estado.router?.id && r.host === estado.router?.host)
+          || Object.values(routers).find((r) => r.host === estado.router?.host && Number(r.port) === Number(estado.router?.port));
+        if (!router) throw new Error("No se encontró el router de la sesión.");
+        if (terminado) return;
+        connection = await connectToRouter(router);
+        if (terminado) { await closeRouterApiSafe(connection.api); return; }
+        enviar("info", { router: router.nombre, ip: estado.ip || null, uptime: estado.uptime || null, perfil: estado.profile || null, segundos: seg });
+        const num = (v) => Number(v) || 0;
+        stream = connection.api.stream(["/interface/monitor-traffic", `=interface=<pppoe-${userPppoe}>`], (err, p) => {
+          if (terminado) return;
+          if (err) { enviar("error", { error: `El router no pudo medir: ${formatErrorDetail(err)}` }); terminar(null); return; }
+          if (!p) return;
+          const fila = Array.isArray(p) ? p[0] : p;
+          if (!fila) return;
+          enviar("dato", {
+            t: Date.now(),
+            bajada: num(fila["tx-bits-per-second"]),
+            subida: num(fila["rx-bits-per-second"]),
+            pkt_bajada: num(fila["tx-packets-per-second"]),
+            pkt_subida: num(fila["rx-packets-per-second"]),
+          });
+        });
+        reloj = setTimeout(() => terminar("tiempo"), seg * 1000);
+      } catch (error) {
+        enviar("error", { error: formatErrorDetail(error) });
+        await terminar(null);
+      }
+      return;
     }
 
     // GET /api/cruce-mac-debug -- DEBUG TEMPORAL: muestra una muestra cruda
