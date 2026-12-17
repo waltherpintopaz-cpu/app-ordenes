@@ -165,6 +165,39 @@ const findRouterByNodo = (routers, nodo = "") => {
   return Object.values(routers || {}).find((router) => router.nodos.some((item) => normalizeNodo(item) === key)) || null;
 };
 
+// Cache de /api/ppp-activos (etiquetado por MikroTik): nodo -> { at, data, enVuelo }
+const pppActivosCache = new Map();
+const leerPppActivos = async (nodo) => {
+  const clave = normalizeNodo(nodo);
+  const c = pppActivosCache.get(clave);
+  if (c?.data && Date.now() - c.at < 2000) return c.data;
+  if (c?.enVuelo) return c.enVuelo;
+  const enVuelo = (async () => {
+    const routers = (await loadRoutersConfigFromSupabase()) || buildEnvRouters();
+    const router = findRouterByNodo(routers, nodo);
+    if (!router) throw new Error(`No hay router configurado para el nodo ${nodo}.`);
+    const configError = buildRouterConfigError(router);
+    if (configError) throw new Error(configError);
+    const conn = await connectToRouter(router);
+    try {
+      const filas = await withTimeout(conn.api.write("/ppp/active/print", ["=.proplist=name,uptime"]), 15000, `Listar PPP Active en ${router.nombre}`);
+      const usuarios = filas.map((f) => ({ u: String(f.name || "").trim(), up: f.uptime || null })).filter((f) => f.u);
+      const data = { total: usuarios.length, usuarios, at: new Date().toISOString() };
+      pppActivosCache.set(clave, { at: Date.now(), data, enVuelo: null });
+      return data;
+    } finally {
+      await closeRouterApiSafe(conn.api);
+    }
+  })();
+  pppActivosCache.set(clave, { ...(c || {}), enVuelo });
+  try {
+    return await enVuelo;
+  } finally {
+    const actual = pppActivosCache.get(clave);
+    if (actual?.enVuelo === enVuelo) pppActivosCache.set(clave, { ...actual, enVuelo: null });
+  }
+};
+
 const readJsonBody = async (req) => {
   const raw = (await readRawBody(req)).toString("utf8");
   if (!raw.trim()) return {};
@@ -3949,6 +3982,23 @@ const server = http.createServer(async (req, res) => {
           body: JSON.stringify({ board, port }),
         }).then((rr) => rr.json()).catch((e) => ({ ok: false, error: e.message }));
         writeJson(res, 200, r);
+      } catch (e) {
+        writeJson(res, 200, { ok: false, error: e.message || String(e) });
+      }
+      return;
+    }
+
+    // GET /api/ppp-activos?nodo=Nod_07 -- 17-dic: lista de sesiones PPPoE
+    // conectadas AHORA en el MikroTik del nodo, para el etiquetado de ONUs
+    // por MikroTik (nodos sin OLT dada de alta, ej. Nod_07). Solo lectura;
+    // devuelve solo usuario + uptime. Cache de 2 s por nodo y una sola
+    // consulta en vuelo, para que varios tecnicos a la vez no saturen el router.
+    if (req.method === "GET" && String(req.url || "").split("?")[0] === "/api/ppp-activos") {
+      const nodo = String(new URL(req.url, "http://localhost").searchParams.get("nodo") || "").trim();
+      if (!nodo) { writeJson(res, 400, { ok: false, error: "Falta nodo" }); return; }
+      try {
+        const data = await leerPppActivos(nodo);
+        writeJson(res, 200, { ok: true, nodo, ...data });
       } catch (e) {
         writeJson(res, 200, { ok: false, error: e.message || String(e) });
       }
