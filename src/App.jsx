@@ -1154,6 +1154,12 @@ function deserializeOrderFromSupabase(row = {}) {
     motivoCancelacion: String(row.motivo_cancelacion || "").trim(),
     canceladoPor: String(row.cancelado_por || "").trim(),
     fechaCancelacion: String(row.fecha_cancelacion || "").trim(),
+    // 18-dic: el tecnico pide cancelar desde la app; la oficina aprueba o rechaza
+    cancelacionPedidaEn: String(row.cancelacion_pedida_en || "").trim(),
+    cancelacionPedidaPor: String(row.cancelacion_pedida_por || "").trim(),
+    cancelacionPedidaMotivo: String(row.cancelacion_pedida_motivo || "").trim(),
+    cancelacionPedidaNota: String(row.cancelacion_pedida_nota || "").trim(),
+    cancelacionPedidaFoto: String(row.cancelacion_pedida_foto || "").trim(),
     fechaCreacion: formatFechaFlexible(row.fecha_creacion || row.created_at || ""),
     fecha_creacion: String(row.fecha_creacion || row.created_at || "").trim(),
     // Marca informativa desde la app movil: tecnico ya hizo el trabajo pero
@@ -4051,6 +4057,7 @@ export default function App() {
   const puedeEliminarLiquidacion = esAdminSesion || esGestorSesion;
   const puedeEliminarOrden = esAdminSesion;
   const puedeCancelarOrden = esAdminSesion || esGestorSesion;
+  const [resolviendoCancelId, setResolviendoCancelId] = useState(null); // 18-dic
   const nodosAccesoGestoraSesion = useMemo(() => {
     if (!esGestorSesion) return [];
     return normalizarNodosAccesoWeb(usuarioSesion?.nodosAcceso ?? usuarioSesion?.nodos_acceso);
@@ -12191,6 +12198,33 @@ export default function App() {
           : item
       )
     );
+  };
+
+  // 18-dic: aprobar / rechazar el pedido de cancelacion del tecnico
+  const resolverCancelacion = async (item, aprobar) => {
+    if (!item?.id || resolviendoCancelId) return;
+    let nota = "";
+    if (aprobar) {
+      if (!window.confirm(`¿Cancelar la orden ${item.codigo || ""}?\nMotivo: ${item.cancelacionPedidaMotivo}${item.cancelacionPedidaNota ? " · " + item.cancelacionPedidaNota : ""}`)) return;
+    } else {
+      const r = window.prompt("¿Por qué se rechaza? (el técnico lo verá en el chat; opcional)", "");
+      if (r === null) return;
+      nota = String(r || "").trim();
+    }
+    setResolviendoCancelId(item.id);
+    try {
+      const { error } = await supabase.rpc("resolver_cancelacion_orden", { p_orden_id: Number(item.id), p_aprobar: !!aprobar, p_autor: String(usuarioSesion?.nombre || "").trim(), p_nota: nota });
+      if (error) throw error;
+      const { data } = await supabase.from(ORDENES_TABLE).select("*").eq("id", Number(item.id)).maybeSingle();
+      if (data) {
+        const merged = deserializeOrderFromSupabase(data);
+        setOrdenes((prev) => prev.map((x) => (String(x?.id) === String(item.id) ? { ...x, ...merged } : x)));
+      }
+    } catch (e) {
+      alert(String(e?.message || "No se pudo guardar."));
+    } finally {
+      setResolviendoCancelId(null);
+    }
   };
 
   const abrirLiquidacion = (ordenItem) => {
@@ -20630,6 +20664,19 @@ export default function App() {
                             </span>
                           )}
                         </div>
+                        {!!item.cancelacionPedidaEn && (
+                          <div onClick={(e) => e.stopPropagation()} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "9px 12px", borderRadius: 10, background: isDark ? "#3a1518" : "#fef2f2", border: isDark ? "1px solid #7f1d1d" : "1px solid #fecaca" }}>
+                            <span style={{ fontSize: 15 }}>🚫</span>
+                            <span style={{ flex: 1, minWidth: 180, fontSize: 12.5, color: isDark ? "#fecaca" : "#7f1d1d", lineHeight: 1.35 }}>
+                              <b>{item.cancelacionPedidaPor || "El técnico"} pide cancelar</b> · {item.cancelacionPedidaMotivo}{item.cancelacionPedidaNota ? ` · ${item.cancelacionPedidaNota}` : ""}
+                              {item.cancelacionPedidaFoto ? <> · <a href={item.cancelacionPedidaFoto} target="_blank" rel="noreferrer" style={{ color: "inherit", fontWeight: 700 }}>ver foto</a></> : null}
+                            </span>
+                            {puedeCancelarOrden && (
+                              <button disabled={resolviendoCancelId === item.id} onClick={() => void resolverCancelacion(item, true)} style={{ padding: "5px 12px", background: "#dc2626", border: "1px solid #dc2626", borderRadius: 8, fontSize: 12, fontWeight: 700, color: "#fff", cursor: "pointer" }}>Aprobar</button>
+                            )}
+                            <button disabled={resolviendoCancelId === item.id} onClick={() => void resolverCancelacion(item, false)} style={{ padding: "5px 12px", background: isDark ? "#16213a" : "#fff", border: isDark ? "1px solid #2c3c58" : "1px solid #e2e8f0", borderRadius: 8, fontSize: 12, fontWeight: 700, color: isDark ? "#c3d3ee" : "#374151", cursor: "pointer" }}>Rechazar</button>
+                          </div>
+                        )}
                         {/* Acciones principales -- clic en la tarjeta ya abre "Ver", asi que
                             aca solo quedan las acciones que no son "revisar el detalle".
                             stopPropagation para que clicks aca no disparen abrirVer(). */}
