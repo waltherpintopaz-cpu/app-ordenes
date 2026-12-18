@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MessagesSquare, Search, X, ArrowLeft, Plus, ExternalLink, LayoutDashboard, Bell, BellOff, PanelRightOpen, PanelRightClose } from "lucide-react";
+import { MessagesSquare, Search, X, ArrowLeft, Plus, ExternalLink, LayoutDashboard, Bell, BellOff, PanelRightOpen, PanelRightClose, Phone, MapPin, MoreVertical, Images, Hand, CalendarClock, BellRing, Users, ChevronDown } from "lucide-react";
 import OrdenChat from "./OrdenChat";
 import ReprogramarOrdenModal, { diasPorCoordinar } from "./ReprogramarOrdenModal";
 import useChatsRecientes from "../hooks/useChatsRecientes";
@@ -126,7 +126,9 @@ function esperaCorta(min) {
   if (min < 1440) return `${Math.floor(min / 60)} h`;
   return `${Math.floor(min / 1440)} d`;
 }
-const GRUPOS = { esperando: "⏰ Cliente esperando", vencidas: "🔴 Vencidas", aldia: "Al día" };
+const GRUPOS = { esperando: "Cliente esperando", vencidas: "Vencidas", aldia: "Al día" };
+const COLOR_GRUPO = { esperando: "#dc2626", vencidas: "#f59e0b", aldia: "#94a3b8" };
+const FILTROS_PRINCIPALES = ["todos", "noleidos", "esperando"];
 const RANGO = { esperando: 0, vencidas: 1, aldia: 2 };
 
 export function abrirVentanaChats(chatKey) {
@@ -140,9 +142,9 @@ const HORAS_ATENCION = 4;
 const FILTROS = [
   { k: "todos", l: "Todos" },
   { k: "noleidos", l: "No leídos" },
-  { k: "esperando", l: "⏰ Esperando" },
+  { k: "esperando", l: "Esperando" },
   { k: "hoy", l: "Hoy" },
-  { k: "tecnicos", l: "👷 Técnicos" },
+  { k: "tecnicos", l: "Técnicos" },
   { k: "archivados", l: "Archivados" },
 ];
 
@@ -159,6 +161,9 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
   const [permisoNotif, setPermisoNotif] = useState(() => ("Notification" in window ? Notification.permission : "denied"));
   const [verPanel, setVerPanel] = useState(() => leerLS("chats_ver_panel_orden_v2", false));
   const [reprog, setReprog] = useState(null);
+  const [verMasFiltros, setVerMasFiltros] = useState(false);
+  const [acc, setAcc] = useState(null); // acciones del chat abierto (las publica OrdenChat)
+  const [menuChat, setMenuChat] = useState(false);
   const buscadorRef = useRef(null);
   const seleccionRef = useRef(seleccion);
   seleccionRef.current = seleccion;
@@ -369,7 +374,7 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
     document.addEventListener("visibilitychange", releer);
     return () => { window.removeEventListener("focus", releer); document.removeEventListener("visibilitychange", releer); };
   }, []);
-  const abrir = (key) => { setSeleccion(key); setNuevoChat(false); };
+  const abrir = (key) => { setSeleccion(key); setNuevoChat(false); setMenuChat(false); };
 
   // Cambiar tecnico desde el panel de la orden: queda aviso en el chat.
   const cambiarTecnico = async (o, nuevo) => {
@@ -427,7 +432,11 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
       <style>{`
         .cp-item:hover { background: #f5f6f6 !important; }
         .cp-item.sel, .cp-item.sel:hover { background: #f0f2f5 !important; }
-        .cp-btn:hover { background: #e2e8f0 !important; }
+        .cp-btn:hover { background: #eef0f2 !important; }
+        .cp-mi:hover { background: #f5f6f6 !important; }
+        .cp-tab:hover { filter: brightness(0.97); }
+        @keyframes cpPop { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+        .cp-pop { animation: cpPop .14s ease-out; transform-origin: top right; }
         .cp-scroll { scrollbar-width: thin; }
         .cp-tabs { scrollbar-width: none; }
         .cp-tabs::-webkit-scrollbar { display: none; }
@@ -447,9 +456,15 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
               </div>
               <button type="button" className="cp-btn" title={permisoNotif === "granted" ? "Avisos de escritorio activados" : "Activar avisos de escritorio"}
                 onClick={pedirPermiso} style={iconBtn}>
-                {permisoNotif === "granted" ? <Bell size={17} color="#16a34a" /> : <BellOff size={17} color="#dc2626" />}
+                {permisoNotif === "granted" ? <Bell size={17} color="#64748b" /> : <BellOff size={17} color="#dc2626" />}
               </button>
-              <a href="/" target="_blank" rel="noreferrer" className="cp-btn" title="Abrir el panel" style={iconBtn}><LayoutDashboard size={17} color="#475569" /></a>
+              <a href="/" target="_blank" rel="noreferrer" className="cp-btn" title="Abrir el panel" style={iconBtn}><LayoutDashboard size={17} color="#64748b" /></a>
+              {directorio.length > 0 && (
+                <button type="button" className="cp-btn" onClick={() => setNuevoChat((v) => !v)} title="Nuevo chat con técnico"
+                  style={{ ...iconBtn, background: nuevoChat ? "#e7f6f1" : "transparent" }}>
+                  <Plus size={19} color="#008069" style={{ transition: "transform .18s", transform: nuevoChat ? "rotate(45deg)" : "none" }} />
+                </button>
+              )}
             </div>
             {permisoNotif !== "granted" && (
               <button type="button" onClick={pedirPermiso} style={{ width: "100%", marginBottom: 10, padding: "7px 10px", borderRadius: 8, border: "1px solid #fde68a", background: "#fffbeb", color: "#92400e", fontSize: 12, fontWeight: 700, cursor: "pointer", textAlign: "left" }}>
@@ -480,40 +495,50 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
                 <Search size={15} color="#94a3b8" />
                 <input ref={buscadorRef} value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Escape") { setBusqueda(""); e.currentTarget.blur(); } if (e.key === "Enter" && lista[0]) abrir(lista[0].key); }}
-                  placeholder="Buscar orden, cliente, técnico… (Ctrl+K)"
+                  placeholder="Buscar orden, cliente, técnico…" title="Ctrl+K buscar · Alt+↑/↓ cambiar de chat · Esc cerrar"
                   style={{ flex: 1, minWidth: 0, border: "none", outline: "none", background: "transparent", fontSize: 13, color: "#0f172a", fontFamily: "inherit" }} />
                 {!!busqueda && <button type="button" onClick={() => setBusqueda("")} style={{ border: "none", background: "none", cursor: "pointer", padding: 0, display: "flex" }}><X size={15} color="#94a3b8" /></button>}
               </div>
               {nombresTecnicos.length > 1 && (
-                <select value={filtroTecnico} onChange={(e) => setFiltroTecnico(e.target.value)} title="Filtrar por técnico"
-                  style={{ maxWidth: 120, height: 36, borderRadius: 9, border: `1px solid ${filtroTecnico ? "#7c3aed" : "#e2e8f0"}`, background: filtroTecnico ? "#f5f3ff" : "#fff", fontSize: 12, fontWeight: 700, color: "#334155", padding: "0 6px", fontFamily: "inherit" }}>
-                  <option value="">👷 Todos</option>
-                  {nombresTecnicos.map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
+                <label className="cp-btn" title={filtroTecnico ? `Solo ${filtroTecnico}` : "Filtrar por técnico"}
+                  style={{ ...iconBtn, position: "relative", height: 36, width: 36, borderRadius: 9, background: filtroTecnico ? "#e7f6f1" : "#f1f5f9", cursor: "pointer" }}>
+                  <Users size={16} color={filtroTecnico ? "#008069" : "#64748b"} />
+                  <select value={filtroTecnico} onChange={(e) => setFiltroTecnico(e.target.value)}
+                    style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer", width: "100%", height: "100%" }}>
+                    <option value="">Todos los técnicos</option>
+                    {nombresTecnicos.map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </label>
               )}
             </div>
+            {filtroTecnico && (
+              <button type="button" onClick={() => setFiltroTecnico("")} title="Quitar filtro"
+                style={{ marginTop: 8, display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 6px 4px 10px", borderRadius: 999, border: "none", background: "#e7f6f1", color: "#0b6b52", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", maxWidth: "100%" }}>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{filtroTecnico}</span>
+                <X size={13} />
+              </button>
+            )}
             <div className="cp-tabs" style={{ display: "flex", gap: 5, overflowX: "auto", marginTop: 8, paddingBottom: 2 }}>
-              {FILTROS.map((f) => {
+              {FILTROS.filter((f) => FILTROS_PRINCIPALES.includes(f.k) || verMasFiltros || filtro === f.k).map((f) => {
                 const activo = filtro === f.k;
                 const rojo = f.k === "esperando" && conteo.esperando > 0;
                 const n = f.k === "todos" ? null : conteo[f.k];
                 return (
-                  <button key={f.k} type="button" onClick={() => setFiltro(f.k)}
-                    style={{ flexShrink: 0, padding: "6px 12px", borderRadius: 18, cursor: "pointer", fontSize: 13, fontWeight: activo ? 600 : 500, whiteSpace: "nowrap", fontFamily: "inherit",
+                  <button key={f.k} type="button" onClick={() => setFiltro(f.k)} className="cp-tab"
+                    style={{ flexShrink: 0, padding: "5px 11px", borderRadius: 18, cursor: "pointer", fontSize: 12.5, fontWeight: activo ? 600 : 500, whiteSpace: "nowrap", fontFamily: "inherit",
                       border: "none",
-                      background: activo ? (rojo ? "#dc2626" : "#00a88422") : rojo ? "#fde8e8" : "#f0f2f5",
-                      color: activo ? (rojo ? "#fff" : "#15603e") : rojo ? "#b91c1c" : "#667781" }}>
-                    {f.l}{n ? ` · ${n}` : ""}
+                      background: activo ? (rojo ? "#dc2626" : "#e7f6f1") : "#f0f2f5",
+                      color: activo ? (rojo ? "#fff" : "#0b6b52") : rojo ? "#b91c1c" : "#667781" }}>
+                    {f.l}{n ? ` ${n}` : ""}
                   </button>
                 );
               })}
-            </div>
-            {directorio.length > 0 && (
-              <button type="button" onClick={() => setNuevoChat((v) => !v)} className="cp-btn"
-                style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 6, width: "100%", padding: "6px 8px", border: "none", borderRadius: 8, background: nuevoChat ? "#f0f2f5" : "transparent", color: "#008069", fontSize: 12.5, fontWeight: 700, cursor: "pointer" }}>
-                <Plus size={15} /> Nuevo chat con técnico
+              <button type="button" onClick={() => setVerMasFiltros((v) => !v)} title={verMasFiltros ? "Menos filtros" : "Hoy, Técnicos, Archivados"}
+                style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 2, padding: "5px 8px", borderRadius: 18, cursor: "pointer", fontSize: 12.5, fontWeight: 500, border: "none", background: "transparent", color: "#667781", fontFamily: "inherit" }}>
+                {verMasFiltros ? "Menos" : "Más"}
+                <ChevronDown size={14} style={{ transition: "transform .18s", transform: verMasFiltros ? "rotate(180deg)" : "none" }} />
               </button>
-            )}
+            </div>
           </div>
 
           <div className="cp-scroll" style={{ flex: 1, overflowY: "auto" }}>
@@ -550,21 +575,25 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
               return (
                 <div key={c.key}>
                   {cabecera && (
-                    <div style={{ padding: "8px 14px 4px", fontSize: 11, fontWeight: 800, letterSpacing: 0.3, textTransform: "uppercase", background: "#f8fafc", borderBottom: "1px solid #f0f2f5",
-                      color: g === "esperando" ? "#b91c1c" : g === "vencidas" ? "#dc2626" : "#64748b" }}>
-                      {GRUPOS[g]} · {lista.filter((x) => grupoDe(x) === g).length}
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "12px 16px 4px", fontSize: 11.5, fontWeight: 700, color: "#64748b" }}>
+                      <span style={{ width: 6, height: 6, borderRadius: "50%", background: COLOR_GRUPO[g] }} />
+                      {GRUPOS[g]}
+                      <span style={{ color: "#94a3b8", fontWeight: 500 }}>{lista.filter((x) => grupoDe(x) === g).length}</span>
                     </div>
                   )}
                   <button type="button" className={`cp-item${seleccion === c.key ? " sel" : ""}`} onClick={() => abrir(c.key)}
-                    style={{ ...itemBtn, borderLeft: `4px solid ${esTec ? "transparent" : colorEstado(est)}` }}
+                    style={itemBtn}
                     title={[esTec ? c.titulo : o?.codigo, o?.nombre, est?.t, !esTec && cuandoVisita(o), o?.tecnico].filter(Boolean).join(" · ")}>
-                    <span style={{ ...avatar, background: esTec ? "linear-gradient(135deg, #60a5fa, #2563eb)" : colorPara(o?.nombre || c.titulo) }}>
+                    <span style={{ ...avatar, position: "relative", background: esTec ? "linear-gradient(135deg, #60a5fa, #2563eb)" : colorPara(o?.nombre || c.titulo) }}>
                       {esTec ? iniciales(c.tecnicoNombre) : iniciales(o?.nombre)}
+                      {!esTec && est && (
+                        <span title={est.t} style={{ position: "absolute", right: -1, bottom: -1, width: 12, height: 12, borderRadius: "50%", background: colorEstado(est), border: "2px solid #fff" }} />
+                      )}
                     </span>
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <span style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: c.count ? 700 : 500, color: "#111b21", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                          {esTec ? `👷 ${c.titulo}` : (o?.nombre || c.titulo)}
+                          {esTec ? c.titulo : (o?.nombre || c.titulo)}
                         </span>
                         <span style={{ flexShrink: 0, fontSize: 12, color: c.count ? "#25d366" : "#667781", fontWeight: c.count ? 600 : 400 }}>{horaCorta(c.ultimo?.created_at)}</span>
                       </span>
@@ -573,8 +602,8 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
                           {!c.ultimo ? <i style={{ color: "#94a3b8" }}>Sin mensajes · clic para escribir</i>
                             : <>{esMio ? "Tú" : String(c.ultimo?.autor_rol || "").toLowerCase() === "cliente" ? "👤 Cliente" : String(c.ultimo?.autor || "").split(" ")[0]}: {resumen(c.ultimo)}</>}
                         </span>
-                        {at && <span title={norm(at.usuario) === norm(autor) ? "Lo atiendes tú" : `Lo atiende ${at.usuario}`} style={{ flexShrink: 0, fontSize: 13 }}>🙋</span>}
-                        {espera >= MIN_ESPERA_CLIENTE && <span title={`El cliente espera respuesta hace ${espera} min`} style={{ ...chip, flexShrink: 0, background: "#dc2626", color: "#fff" }}>⏰ {esperaCorta(espera)}</span>}
+                        {at && <span title={norm(at.usuario) === norm(autor) ? "Lo atiendes tú" : `Lo atiende ${at.usuario}`} style={{ flexShrink: 0, display: "inline-flex" }}><Hand size={13} color="#7c3aed" /></span>}
+                        {espera >= MIN_ESPERA_CLIENTE && <span title={`El cliente espera respuesta hace ${espera} min`} style={{ flexShrink: 0, fontSize: 11.5, fontWeight: 700, color: "#dc2626" }}>{esperaCorta(espera)}</span>}
                         {c.count > 0 && <span style={{ flexShrink: 0, minWidth: 20, height: 20, borderRadius: 10, padding: "0 6px", background: "#25d366", color: "#fff", fontSize: 11.5, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{c.count}</span>}
                       </span>
                     </span>
@@ -582,9 +611,6 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
                 </div>
               );
             })}
-          </div>
-          <div style={{ padding: "6px 12px", borderTop: "1px solid #f1f5f9", fontSize: 10.5, color: "#94a3b8" }}>
-            Ctrl+K buscar · Alt+↑/↓ cambiar de chat · Esc cerrar
           </div>
         </div>
       )}
@@ -603,53 +629,87 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
                 </span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 16, fontWeight: 600, color: "#111b21", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{sel.tipo === "tecnico" ? `👷 ${sel.titulo}` : sel.titulo}</span>
-                    {estSel && !franjaEstado && <span style={{ ...chip, background: estSel.bg, color: estSel.c, flexShrink: 0 }}>{estSel.t}</span>}
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{sel.tipo === "tecnico" ? sel.titulo : (sel.ordenInfo?.nombre || sel.titulo)}</span>
                   </div>
                   <div style={{ fontSize: 12, color: "#64748b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {enLineaTxt && (
-                      <span title={tecnicoSel ? `Según el GPS de la app de ${tecnicoSel}` : undefined} style={{ color: enLineaTxt.c, fontWeight: 700, marginRight: 6 }}>
+                      <span title={tecnicoSel ? `Según el GPS de la app de ${tecnicoSel}` : undefined} style={{ color: enLineaTxt.c, fontWeight: 600, marginRight: 6 }}>
                         <span style={{ display: "inline-block", width: 7, height: 7, borderRadius: "50%", background: enLineaTxt.c, marginRight: 4, verticalAlign: "middle" }} />
                         {enLineaTxt.t}{sel.tipo !== "tecnico" ? " ·" : ""}
                       </span>
                     )}
-                    {sel.tipo === "tecnico" ? (enLineaTxt ? "" : "Chat con oficina") : [sel.ordenInfo?.tecnico && `Técnico: ${sel.ordenInfo.tecnico}`, cuandoVisita(sel.ordenInfo)].filter(Boolean).join(" · ")}
+                    {sel.tipo === "tecnico" ? (enLineaTxt ? "" : "Chat con oficina") : [sel.ordenInfo?.codigo, sel.ordenInfo?.tecnico && String(sel.ordenInfo.tecnico).split(" ").slice(0, 2).join(" "), (cuandoVisita(sel.ordenInfo) || "").replace("🕐 ", "")].filter(Boolean).join(" · ")}
+                    {atSel && (
+                      <span style={{ color: "#7c3aed", fontWeight: 600 }}> · {norm(atSel.usuario) === norm(autor) ? "Lo atiendes tú" : `Atiende ${String(atSel.usuario).split(" ")[0]}`}</span>
+                    )}
                   </div>
                 </div>
-                {/* "Lo atiendo yo" */}
-                {atSel && norm(atSel.usuario) !== norm(autor) ? (
-                  <button type="button" onClick={() => { if (window.confirm(`${atSel.usuario} está atendiendo este chat. ¿Lo tomas tú?`)) void tomarChat(sel.key); }}
-                    title={`Lo está atendiendo ${atSel.usuario} desde las ${new Date(atSel.desde).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}`}
-                    style={{ ...btnTxt, background: "#fef3c7", borderColor: "#fcd34d", color: "#92400e" }}>
-                    🙋 Atiende {String(atSel.usuario).split(" ")[0]}
-                  </button>
-                ) : atSel ? (
-                  <button type="button" onClick={() => void soltarChat(sel.key)} title="Dejar de atender este chat" style={{ ...btnTxt, background: "#ede9fe", borderColor: "#c4b5fd", color: "#6d28d9" }}>
-                    ✋ Soltar
-                  </button>
-                ) : (
-                  <button type="button" onClick={() => void tomarChat(sel.key)} title="Avisar a las demás que tú lo atiendes" style={{ ...btnTxt, background: "#fff", borderColor: "#c4b5fd", color: "#6d28d9" }}>
-                    🙋 Lo atiendo yo
-                  </button>
+                {acc?.tel && (
+                  <a href={`tel:${acc.tel}`} className="cp-btn" style={iconBtn} title={`Llamar al cliente (${acc.tel})`}><Phone size={17} color="#54656f" /></a>
                 )}
-                {sel.tipo === "orden" && cabePanel && (
-                  <button type="button" className="cp-btn" onClick={() => setVerPanel((v) => !v)} style={iconBtn} title={verPanel ? "Ocultar datos de la orden" : "Ver datos de la orden"}>
-                    {verPanel ? <PanelRightClose size={18} color="#475569" /> : <PanelRightOpen size={18} color="#475569" />}
+                {acc?.maps && (
+                  <a href={acc.maps} target="_blank" rel="noreferrer" className="cp-btn" style={iconBtn} title="Ubicación del cliente en Maps"><MapPin size={17} color="#54656f" /></a>
+                )}
+                <div style={{ position: "relative" }}>
+                  <button type="button" className="cp-btn" onClick={() => setMenuChat((v) => !v)} style={{ ...iconBtn, background: menuChat ? "#e9edef" : "transparent" }} title="Más opciones">
+                    <MoreVertical size={18} color="#54656f" />
                   </button>
-                )}
-                {!angosto && window.name !== "ventana_chats" && (
-                  <button type="button" className="cp-btn" onClick={() => abrirVentanaChats(sel.key)} style={iconBtn} title="Abrir en ventana aparte"><ExternalLink size={17} color="#475569" /></button>
-                )}
-                <button type="button" className="cp-btn" onClick={() => setSeleccion(null)} style={iconBtn} title="Cerrar chat (Esc)"><X size={18} color="#475569" /></button>
+                  {menuChat && (
+                    <>
+                      <div onClick={() => setMenuChat(false)} style={{ position: "fixed", inset: 0, zIndex: 9997 }} />
+                      <div className="cp-pop" style={{ position: "absolute", right: 0, top: "100%", marginTop: 6, zIndex: 9998, minWidth: 230, background: "#fff", borderRadius: 14, boxShadow: "0 12px 32px rgba(15,23,42,0.18)", border: "1px solid #eef0f2", padding: 4 }}>
+                        {acc?.buscar && <button type="button" className="cp-mi" style={menuIt} onClick={() => { setMenuChat(false); acc.buscar(); }}><Search size={16} color="#54656f" /> Buscar en el chat</button>}
+                        {acc?.galeria && <button type="button" className="cp-mi" style={menuIt} onClick={() => { setMenuChat(false); acc.galeria(); }}><Images size={16} color="#54656f" /> Fotos{acc.nFotos ? ` (${acc.nFotos})` : ""}</button>}
+                        {acc?.silencio && (
+                          <button type="button" className="cp-mi" style={menuIt} onClick={() => { setMenuChat(false); acc.silencio.alternar(); }}>
+                            {acc.silencio.activo ? <BellRing size={16} color="#54656f" /> : <BellOff size={16} color="#54656f" />}
+                            {acc.silencio.activo ? "Activar avisos" : "Silenciar avisos"}
+                          </button>
+                        )}
+                        <div style={{ height: 1, background: "#f1f5f9", margin: "4px 8px" }} />
+                        {atSel && norm(atSel.usuario) !== norm(autor) ? (
+                          <button type="button" className="cp-mi" style={menuIt} onClick={() => { setMenuChat(false); if (window.confirm(`${atSel.usuario} está atendiendo este chat. ¿Lo tomas tú?`)) void tomarChat(sel.key); }}>
+                            <Hand size={16} color="#7c3aed" /> Tomar (lo atiende {String(atSel.usuario).split(" ")[0]})
+                          </button>
+                        ) : atSel ? (
+                          <button type="button" className="cp-mi" style={menuIt} onClick={() => { setMenuChat(false); void soltarChat(sel.key); }}>
+                            <Hand size={16} color="#7c3aed" /> Dejar de atender
+                          </button>
+                        ) : (
+                          <button type="button" className="cp-mi" style={menuIt} onClick={() => { setMenuChat(false); void tomarChat(sel.key); }}>
+                            <Hand size={16} color="#7c3aed" /> Lo atiendo yo
+                          </button>
+                        )}
+                        {sel.tipo === "orden" && !esCerrada(sel.ordenInfo) && norm(autorRol) !== "tecnico" && (
+                          <button type="button" className="cp-mi" style={menuIt} onClick={() => { setMenuChat(false); setReprog(sel.ordenInfo); }}>
+                            <CalendarClock size={16} color="#54656f" /> {sel.ordenInfo?.porCoordinarDesde ? "Poner fecha" : "Reprogramar"}
+                          </button>
+                        )}
+                        {sel.tipo === "orden" && cabePanel && (
+                          <button type="button" className="cp-mi" style={menuIt} onClick={() => { setMenuChat(false); setVerPanel((v) => !v); }}>
+                            {verPanel ? <PanelRightClose size={16} color="#54656f" /> : <PanelRightOpen size={16} color="#54656f" />}
+                            {verPanel ? "Ocultar datos de la orden" : "Ver datos de la orden"}
+                          </button>
+                        )}
+                        {!angosto && window.name !== "ventana_chats" && (
+                          <button type="button" className="cp-mi" style={menuIt} onClick={() => { setMenuChat(false); abrirVentanaChats(sel.key); }}>
+                            <ExternalLink size={16} color="#54656f" /> Abrir en ventana aparte
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+                <button type="button" className="cp-btn" onClick={() => setSeleccion(null)} style={iconBtn} title="Cerrar chat (Esc)"><X size={18} color="#54656f" /></button>
               </div>
               {franjaEstado && (
-                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 14px", background: franjaEstado.bg, borderBottom: `1px solid ${franjaEstado.b}`, color: franjaEstado.c, fontSize: 12.5, fontWeight: 600, flexShrink: 0 }}>
-                  <span style={{ fontSize: 14 }}>{franjaEstado.ic}</span>
-                  <span style={{ flex: 1, minWidth: 0 }}>{franjaEstado.t}</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 16px", background: "#fff", borderBottom: "1px solid #eef0f2", fontSize: 12, color: "#54656f", flexShrink: 0 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: "50%", background: franjaEstado.c, flexShrink: 0 }} />
+                  <span style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{franjaEstado.t}</span>
                   {franjaEstado.accion && norm(autorRol) !== "tecnico" && (
                     <button type="button" onClick={() => setReprog(sel.ordenInfo)}
-                      style={{ border: `1px solid ${franjaEstado.c}`, background: "#fff", color: franjaEstado.c, borderRadius: 999, padding: "3px 12px", fontSize: 12, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", flexShrink: 0 }}>
-                      📅 {franjaEstado.accion}
+                      style={{ border: "none", background: "none", color: "#008069", padding: 0, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", flexShrink: 0 }}>
+                      {franjaEstado.accion}
                     </button>
                   )}
                 </div>
@@ -657,9 +717,9 @@ export default function ChatsPage({ ordenes, tecnicos, tecnicosDirectorio, autor
               <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   {sel.tipo === "tecnico" ? (
-                    <OrdenChat key={sel.key} hiloTecnico={sel.tecnicoNombre} autor={autor} autorRol={autorRol} llenar />
+                    <OrdenChat key={sel.key} hiloTecnico={sel.tecnicoNombre} autor={autor} autorRol={autorRol} llenar onAcciones={setAcc} />
                   ) : (
-                    <OrdenChat key={sel.key} ordenId={sel.ordenId} orden={sel.ordenInfo} ordenCodigo={sel.ordenInfo?.codigo} tecnicoAsignado={sel.ordenInfo?.tecnico} autor={autor} autorRol={autorRol} llenar />
+                    <OrdenChat key={sel.key} ordenId={sel.ordenId} orden={sel.ordenInfo} ordenCodigo={sel.ordenInfo?.codigo} tecnicoAsignado={sel.ordenInfo?.tecnico} autor={autor} autorRol={autorRol} llenar onAcciones={setAcc} />
                   )}
                 </div>
                 {mostrarPanel && (
@@ -822,3 +882,4 @@ const vacio = { padding: "24px 16px", textAlign: "center", fontSize: 12.5, color
 const chip = { display: "inline-block", fontSize: 10.5, fontWeight: 800, borderRadius: 999, padding: "1px 8px", whiteSpace: "nowrap" };
 const btnTxt = { flexShrink: 0, height: 32, padding: "0 10px", borderRadius: 8, border: "1px solid", fontSize: 12, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
 const accion = { width: "100%", padding: "8px 10px", borderRadius: 9, border: "1px solid", fontSize: 13, fontWeight: 800, cursor: "pointer", fontFamily: "inherit", textAlign: "left" };
+const menuIt = { display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "8px 10px", background: "none", border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13.5, color: "#0f172a", fontFamily: "inherit" };

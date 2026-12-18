@@ -4,7 +4,7 @@ import "leaflet/dist/leaflet.css";
 import {
   MessagesSquare, Phone, Navigation, Camera, MapPin, Send, Check, CheckCheck, Clock, CircleAlert,
   ArrowDown, Copy, Trash2, X, ChevronLeft, ChevronRight, LocateFixed, Map as MapIcon, EllipsisVertical, ExternalLink,
-  Reply, Pencil, Search, Images, Smile, Download, ChevronUp, ChevronDown, ZoomIn,
+  Reply, Pencil, Search, Images, Smile, Download, ChevronUp, ChevronDown, ZoomIn, Plus, Zap, Siren,
 } from "lucide-react";
 import { enviarAlClienteViaBot, RAPIDAS_CLIENTE_TECNICO, RAPIDAS_CLIENTE_OFICINA } from "../services/chatCliente";
 import { supabase } from "../supabaseClient";
@@ -145,7 +145,7 @@ function MiniMapa({ lat, lng, ancho, alto }) {
 // Con "hiloTecnico" (nombre del tecnico) el mismo componente sirve para el
 // chat directo tecnico <-> oficina (tabla chat_tecnicos_mensajes), igual que
 // en la app. Con "llenar" ocupa todo el alto de su contenedor (pagina Chats).
-export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor, autorRol, orden, hiloTecnico, llenar = false, sinTitulo = false }) {
+export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor, autorRol, orden, hiloTecnico, llenar = false, sinTitulo = false, onAcciones }) {
   const esHilo = !!hiloTecnico;
   const TABLA = esHilo ? "chat_tecnicos_mensajes" : "chat_ordenes_mensajes";
   const COL = esHilo ? "tecnico_nombre" : "orden_id";
@@ -674,6 +674,31 @@ export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor
   })();
   const destinoCliente = String(orden?.ubicacion || "").trim() || String(orden?.direccion || "").trim();
 
+  // Pagina Chats: las acciones (buscar, fotos, silenciar, llamar, mapa) van en
+  // la cabecera de la pagina, no en una barra propia (18-dic, menos barras).
+  const [menuMas, setMenuMas] = useState(false);
+  useEffect(() => {
+    if (!onAcciones) return;
+    onAcciones({
+      buscar: () => { setBuscando((b) => !b); setBusqueda(""); },
+      galeria: () => setGaleria(true),
+      nFotos: fotos.length,
+      silencio: esHilo ? null : {
+        activo: !!silenciadoHasta,
+        texto: textoSilencio,
+        alternar: () => {
+          if (silenciadoHasta) { if (window.confirm(`${textoSilencio}. ¿Activar los avisos de este chat?`)) void quitarSilencio(); return; }
+          const r = window.prompt("🔕 Silenciar este chat (solo para ti, salvo @menciones y urgentes).\nEscribe 1 = 8 horas · 2 = hasta mañana", "1");
+          if (r === "1") void silenciar(8);
+          else if (r === "2") void silenciar("manana");
+        },
+      },
+      tel: telCliente,
+      maps: destinoCliente ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destinoCliente)}` : "",
+    });
+  }, [fotos.length, silenciadoHasta, telCliente, destinoCliente, esHilo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const barraPropia = !(llenar && onAcciones);
+
   if (!claveId) return null;
 
   const renderMensaje = (m, i) => {
@@ -731,10 +756,10 @@ export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor
             </div>
           )}
           <div style={{ display: "flex", justifyContent: "center", margin: "8px 0" }}>
-            <div style={{ maxWidth: "85%", background: "#fef9c3", border: "1px solid #fde68a", color: "#713f12", borderRadius: 10, padding: "6px 12px", fontSize: 12, textAlign: "center", boxShadow: "0 1px 2px rgba(15,23,42,0.05)" }}>
-              <div style={{ fontWeight: 800 }}>{linea1}</div>
+            <div style={{ maxWidth: "80%", background: "rgba(255,255,255,0.85)", color: "#54656f", borderRadius: 10, padding: "5px 12px", fontSize: 12, textAlign: "center", boxShadow: "0 1px 0.5px rgba(11,20,26,0.10)" }}>
+              <div style={{ fontWeight: 700, color: "#3b4a54" }}>{linea1}</div>
               {resto.filter((x) => x.trim()).map((x, k) => <div key={k} style={{ marginTop: 1 }}>{x}</div>)}
-              <div style={{ fontSize: 10, color: "#a16207", marginTop: 3 }}>{m.autor_rol === "Cliente" ? "Cliente" : m.autor} · {horaDe(m.created_at)}</div>
+              <div style={{ fontSize: 10, color: "#8696a0", marginTop: 2 }}>{m.autor_rol === "Cliente" ? "Cliente" : m.autor} · {horaDe(m.created_at)}</div>
             </div>
           </div>
         </div>
@@ -975,7 +1000,7 @@ export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setArrastrando(false); }}
       onDrop={(e) => { e.preventDefault(); setArrastrando(false); encolarArchivos(e.dataTransfer?.files); }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", background: "#fff", borderBottom: "1px solid #e2e8f0" }}>
+      {barraPropia && <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", background: "#fff", borderBottom: "1px solid #e2e8f0" }}>
         {!sinTitulo && <MessagesSquare size={14} color="#64748b" />}
         {!sinTitulo && <span style={{ fontSize: 11, fontWeight: 800, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em", whiteSpace: "nowrap" }}>{esHilo ? hiloTecnico : nombreChat}</span>}
         <span style={{ flex: 1 }} />
@@ -1004,7 +1029,7 @@ export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor
             <Navigation size={13} /> Maps
           </a>
         )}
-      </div>
+      </div>}
 
       {buscando && (
         <div style={{ display: "flex", alignItems: "center", gap: 4, padding: "5px 10px", background: "#fff", borderBottom: "1px solid #e2e8f0" }}>
@@ -1069,18 +1094,11 @@ export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor
         </div>
       )}
 
-      {!cargando && items.length > 0 && !texto && !respondiendo && !editando && (
-        llenar && !verRapidas ? (
-          <div style={{ padding: "3px 10px", borderTop: "1px solid #e2e8f0" }}>
-            <button type="button" className="oc-chip" onClick={() => setVerRapidas(true)} title="Mostrar respuestas rápidas"
-              style={{ background: "transparent", border: "none", color: "#64748b", borderRadius: 999, padding: "3px 8px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>⚡ Respuestas rápidas</button>
-          </div>
-        ) : (
-          <div style={{ padding: "6px 10px", borderTop: "1px solid #e2e8f0", display: "flex", alignItems: "center", gap: 6 }}>
-            <div style={{ flex: 1, minWidth: 0 }}>{chipsRapidas(false)}</div>
-            {llenar && <button type="button" onClick={() => setVerRapidas(false)} title="Ocultar" style={{ flexShrink: 0, border: "none", background: "none", color: "#94a3b8", cursor: "pointer", fontSize: 14 }}>✕</button>}
-          </div>
-        )
+      {!cargando && items.length > 0 && verRapidas && !respondiendo && !editando && (
+        <div className="oc-in" style={{ padding: "6px 10px", borderTop: "1px solid #eef0f2", background: "#fff", display: "flex", alignItems: "center", gap: 6 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>{chipsRapidas(false)}</div>
+          <button type="button" onClick={() => setVerRapidas(false)} title="Ocultar" style={{ flexShrink: 0, border: "none", background: "none", color: "#94a3b8", cursor: "pointer", display: "flex" }}><X size={15} /></button>
+        </div>
       )}
 
       {!!escribiendo && (
@@ -1114,56 +1132,58 @@ export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor
         .oc-chip:hover { background: #eff6ff !important; }
         .oc-reac:hover { transform: scale(1.2); }
         .oc-ic:hover { background: #e2e8f0 !important; }
+        .oc-mi:hover { background: #f5f6f6 !important; }
         .oc-noscroll { scrollbar-width: none; }
         .oc-noscroll::-webkit-scrollbar { display: none; }
         @keyframes ocSpin { to { transform: rotate(360deg); } }
         .oc-spin { width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,.35); border-top-color: #fff; animation: ocSpin .8s linear infinite; }
       `}</style>
 
-      {puedeCliente && !editando && (
-        <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 10px 6px", borderTop: `1px solid ${alCliente ? "#86efac" : "#e2e8f0"}`, background: alCliente ? "#f0fdf4" : "#fff" }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: "#94a3b8", marginRight: 2, whiteSpace: "nowrap" }}>Para:</span>
-          <button type="button" onClick={() => setAlCliente(false)} title="Solo lo ve la oficina y el técnico"
-            style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 11px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: 800, fontFamily: "inherit", whiteSpace: "nowrap", flexShrink: 0,
-              border: `1.5px solid ${!alCliente ? "#7c3aed" : "#e2e8f0"}`, background: !alCliente ? "#7c3aed" : "#fff", color: !alCliente ? "#fff" : "#6d28d9" }}>
-            🏢 Solo oficina
-          </button>
-          <button type="button" onClick={() => setAlCliente(true)} title="También le llega al cliente por WhatsApp"
-            style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "5px 11px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: 800, fontFamily: "inherit", whiteSpace: "nowrap", flexShrink: 0,
-              border: `1.5px solid ${alCliente ? "#16a34a" : "#e2e8f0"}`, background: alCliente ? "#16a34a" : "#fff", color: alCliente ? "#fff" : "#15803d" }}>
-            🟢 Cliente · {nombreClienteCorto}
-          </button>
-          {alCliente && <span style={{ fontSize: 11.5, fontWeight: 700, color: "#166534", marginLeft: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>📲 le llega a {nombreClienteCorto} por WhatsApp</span>}
-        </div>
-      )}
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 4, padding: "6px 8px", background: alCliente && puedeCliente ? "#f0fdf4" : "#f0f2f5", position: "relative" }}>
+      <div style={{ display: "flex", alignItems: "flex-end", gap: 6, padding: "8px 10px", background: "#fff", borderTop: "1px solid #eef0f2", position: "relative" }}>
         <input ref={fileInputRef} type="file" accept="image/*" multiple style={{ display: "none" }}
           onChange={(e) => { const fs = e.target.files; encolarArchivos(fs); e.target.value = ""; }} />
-        <button type="button" className="oc-ic" onClick={() => fileInputRef.current?.click()} title="Mandar foto (también puedes pegarla o arrastrarla)" style={icBtn}>
-          <Camera size={19} color="#475569" />
-        </button>
         <div style={{ position: "relative" }}>
-          <button type="button" className="oc-ic" onClick={() => setMenuUbicacionAbierto((v) => !v)} disabled={obteniendoUbicacion} title="Compartir ubicación" style={icBtn}>
-            {obteniendoUbicacion ? <span className="oc-spin" style={{ width: 16, height: 16, borderColor: "#cbd5e1", borderTopColor: "#475569" }} /> : <MapPin size={19} color="#475569" />}
+          <button type="button" className="oc-ic" onClick={() => { setMenuMas((v) => !v); setEmojiAbierto(false); setMenuUbicacionAbierto(false); }}
+            disabled={obteniendoUbicacion} title="Foto, ubicación, emojis, respuestas rápidas, urgente"
+            style={{ ...icBtn, width: 40, height: 40, background: menuMas ? "#e9edef" : "transparent" }}>
+            {obteniendoUbicacion
+              ? <span className="oc-spin" style={{ width: 16, height: 16, borderColor: "#cbd5e1", borderTopColor: "#475569" }} />
+              : <Plus size={22} color="#54656f" style={{ transition: "transform .18s", transform: menuMas ? "rotate(45deg)" : "none" }} />}
           </button>
-          {menuUbicacionAbierto && (
+          {menuMas && (
             <>
-              <div onClick={() => setMenuUbicacionAbierto(false)} style={{ position: "fixed", inset: 0, zIndex: 9997 }} />
-              <div style={{ ...menuCaja, bottom: "100%", left: 0, marginBottom: 6, minWidth: 210 }}>
-                <button type="button" style={menuItem} onClick={enviarUbicacionActual}><LocateFixed size={15} /> Mi ubicación actual</button>
-                <button type="button" style={menuItem} onClick={abrirSelectorMapa}><MapIcon size={15} /> Elegir en el mapa</button>
+              <div onClick={() => setMenuMas(false)} style={{ position: "fixed", inset: 0, zIndex: 9997 }} />
+              <div className="oc-in" style={{ ...menuCaja, bottom: "100%", left: 0, marginBottom: 8, minWidth: 230, padding: 4, borderRadius: 14 }}>
+                <button type="button" className="oc-mi" style={menuMasItem} onClick={() => { setMenuMas(false); fileInputRef.current?.click(); }}>
+                  <span style={{ ...menuMasIc, background: "#eef2ff" }}><Camera size={16} color="#4f46e5" /></span> Foto
+                </button>
+                <button type="button" className="oc-mi" style={menuMasItem} onClick={() => { setMenuMas(false); enviarUbicacionActual(); }}>
+                  <span style={{ ...menuMasIc, background: "#ecfdf5" }}><LocateFixed size={16} color="#059669" /></span> Mi ubicación actual
+                </button>
+                <button type="button" className="oc-mi" style={menuMasItem} onClick={() => { setMenuMas(false); abrirSelectorMapa(); }}>
+                  <span style={{ ...menuMasIc, background: "#ecfdf5" }}><MapIcon size={16} color="#059669" /></span> Elegir en el mapa
+                </button>
+                <button type="button" className="oc-mi" style={menuMasItem} onClick={() => { setMenuMas(false); setEmojiAbierto(true); }}>
+                  <span style={{ ...menuMasIc, background: "#fffbeb" }}><Smile size={16} color="#d97706" /></span> Emojis
+                </button>
+                {rapidas.length > 0 && (
+                  <button type="button" className="oc-mi" style={menuMasItem} onClick={() => { setMenuMas(false); setVerRapidas(true); }}>
+                    <span style={{ ...menuMasIc, background: "#eff6ff" }}><Zap size={16} color="#2563eb" /></span> Respuestas rápidas
+                  </button>
+                )}
+                <div style={{ height: 1, background: "#f1f5f9", margin: "4px 8px" }} />
+                <button type="button" className="oc-mi" style={{ ...menuMasItem, opacity: urgenteBloqueado ? 0.5 : 1 }}
+                  onClick={() => { setMenuMas(false); if (!texto.trim()) { alert("🚨 Urgente: primero escribe qué pasa y luego elige Urgente."); return; } setMenuUrgente(true); }}>
+                  <span style={{ ...menuMasIc, background: "#fef2f2" }}><Siren size={16} color="#dc2626" /></span>
+                  <span style={{ color: "#b91c1c" }}>Mandar como urgente</span>
+                </button>
               </div>
             </>
           )}
-        </div>
-        <div style={{ position: "relative" }}>
-          <button type="button" className="oc-ic" onClick={() => setEmojiAbierto((v) => !v)} title="Emojis" style={icBtn}>
-            <Smile size={19} color="#475569" />
-          </button>
           {emojiAbierto && (
             <>
               <div onClick={() => setEmojiAbierto(false)} style={{ position: "fixed", inset: 0, zIndex: 9997 }} />
-              <div style={{ ...menuCaja, bottom: "100%", left: 0, marginBottom: 6, minWidth: 0, width: 268, padding: 6, display: "grid", gridTemplateColumns: "repeat(8, 1fr)", gap: 2 }}>
+              <div className="oc-in" style={{ ...menuCaja, bottom: "100%", left: 0, marginBottom: 8, minWidth: 0, width: 268, padding: 6, display: "grid", gridTemplateColumns: "repeat(8, 1fr)", gap: 2, borderRadius: 14 }}>
                 {EMOJIS.map((emo) => (
                   <button key={emo} type="button" className="oc-reac" onClick={() => insertarEmoji(emo)}
                     style={{ fontSize: 19, background: "none", border: "none", borderRadius: 6, cursor: "pointer", padding: "3px 0" }}>{emo}</button>
@@ -1180,32 +1200,44 @@ export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor
             ))}
           </div>
         )}
-        <textarea
-          ref={textareaRef}
-          value={texto}
-          onChange={(e) => {
-            const v = e.target.value;
-            setTexto(v);
-            if (v.trim()) avisarEscribiendo();
-            const mm = v.slice(0, e.target.selectionStart ?? v.length).match(/(?:^|\s)@([^\s@]*)$/);
-            setMencionQ(mm ? mm[1] : null);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviarTexto(); }
-            if (e.key === "Escape") { if (editando) cancelarEdicion(); else setRespondiendo(null); }
-          }}
-          onPaste={(e) => {
-            const fs = Array.from(e.clipboardData?.files || []).filter((f) => String(f.type || "").startsWith("image/"));
-            if (fs.length) { e.preventDefault(); encolarArchivos(fs); }
-          }}
-          placeholder={modoCliente ? `Para ${nombreClienteCorto} (cliente)…` : puedeCliente ? "Para la oficina…" : "Escribe un mensaje…"}
-          rows={1}
-          style={{ flex: 1, padding: "9px 14px", border: modoCliente ? "1.5px solid #22c55e" : "none", background: "#fff", borderRadius: 8, fontSize: 15, fontFamily: "inherit", resize: "none", outline: "none", lineHeight: "20px", minHeight: 40, maxHeight: 120, boxSizing: "border-box" }}
-        />
+        <div style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "flex-end", gap: 4, borderRadius: 20, padding: "3px 4px 3px 4px", transition: "background .18s, box-shadow .18s",
+          background: modoCliente ? "#f0fdf4" : "#f0f2f5", boxShadow: modoCliente ? "inset 0 0 0 1.5px #22c55e" : "none" }}>
+          {puedeCliente && !editando && (
+            <button type="button" onClick={() => setAlCliente((v) => !v)}
+              title={alCliente ? `Le llega a ${nombreClienteCorto} por WhatsApp. Clic para escribir solo a la oficina.` : "Solo lo ve la oficina y el técnico. Clic para escribirle al cliente por WhatsApp."}
+              style={{ flexShrink: 0, alignSelf: "center", display: "inline-flex", alignItems: "center", gap: 5, height: 28, padding: "0 10px", borderRadius: 999, border: "none", cursor: "pointer", fontSize: 12, fontWeight: 700, fontFamily: "inherit", whiteSpace: "nowrap", transition: "all .18s",
+                background: alCliente ? "#16a34a" : "#fff", color: alCliente ? "#fff" : "#6d28d9", boxShadow: alCliente ? "none" : "0 1px 2px rgba(15,23,42,0.08)" }}>
+              <span style={{ width: 7, height: 7, borderRadius: "50%", background: alCliente ? "#fff" : "#7c3aed" }} />
+              {alCliente ? `Cliente · ${nombreClienteCorto}` : "Oficina"}
+            </button>
+          )}
+          <textarea
+            ref={textareaRef}
+            value={texto}
+            onChange={(e) => {
+              const v = e.target.value;
+              setTexto(v);
+              if (v.trim()) avisarEscribiendo();
+              const mm = v.slice(0, e.target.selectionStart ?? v.length).match(/(?:^|\s)@([^\s@]*)$/);
+              setMencionQ(mm ? mm[1] : null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviarTexto(); }
+              if (e.key === "Escape") { if (editando) cancelarEdicion(); else setRespondiendo(null); }
+            }}
+            onPaste={(e) => {
+              const fs = Array.from(e.clipboardData?.files || []).filter((f) => String(f.type || "").startsWith("image/"));
+              if (fs.length) { e.preventDefault(); encolarArchivos(fs); }
+            }}
+            placeholder={modoCliente ? `Mensaje por WhatsApp a ${nombreClienteCorto}…` : "Escribe un mensaje…"}
+            rows={1}
+            style={{ flex: 1, minWidth: 0, padding: "7px 8px", border: "none", background: "transparent", fontSize: 15, fontFamily: "inherit", resize: "none", outline: "none", lineHeight: "20px", minHeight: 34, maxHeight: 120, boxSizing: "border-box" }}
+          />
+        </div>
         {menuUrgente && (
           <>
             <div onClick={() => setMenuUrgente(false)} style={{ position: "fixed", inset: 0, zIndex: 9997 }} />
-            <div style={{ ...menuCaja, bottom: "100%", right: 46, marginBottom: 6, minWidth: 260 }}>
+            <div className="oc-in" style={{ ...menuCaja, bottom: "100%", left: 10, marginBottom: 6, minWidth: 260, borderRadius: 14 }}>
               <div style={{ padding: "8px 12px", fontSize: 11.5, color: "#64748b", fontWeight: 700, borderBottom: "1px solid #f1f5f9" }}>¿Mandar como URGENTE? 🚨</div>
               <button type="button" style={menuItem} onClick={() => enviarUrgente(false)}>🔔 <span><b>Urgente: alarma</b><br /><span style={{ fontSize: 11, color: "#64748b" }}>{esTecnico ? "Alarma en la app de la oficina" : "Alarma en la app del técnico"}</span></span></button>
               {alertasActivas && (
@@ -1214,16 +1246,10 @@ export default function OrdenChat({ ordenId, ordenCodigo, tecnicoAsignado, autor
             </div>
           </>
         )}
-        {(
-          <button type="button" onClick={() => { if (!texto.trim()) { alert("🚨 Urgente: primero escribe qué pasa y luego aprieta 🚨."); return; } setMenuUrgente((v) => !v); }}
-            title={esTecnico ? "Mandar URGENTE (WhatsApp a la oficina)" : "Mandar URGENTE (WhatsApp + alarma al técnico)"}
-            style={{ ...icBtn, background: texto.trim() && !urgenteBloqueado ? "#fee2e2" : "#f1f5f9", border: `1px solid ${texto.trim() && !urgenteBloqueado ? "#fca5a5" : "#e2e8f0"}`, fontSize: 16, opacity: texto.trim() && !urgenteBloqueado ? 1 : 0.5, cursor: "pointer" }}>
-            🚨
-          </button>
-        )}
         <button type="button" onClick={enviarTexto} disabled={!texto.trim()} title="Enviar (Enter)"
-          style={{ ...icBtn, background: texto.trim() ? (modoCliente && !editando ? "#16a34a" : "#00a884") : "#b6c2c9", cursor: texto.trim() ? "pointer" : "default" }}>
-          <Send size={16} color="#fff" style={{ marginLeft: -1 }} />
+          style={{ ...icBtn, width: 40, height: 40, transition: "background .18s, transform .12s", transform: texto.trim() ? "scale(1)" : "scale(0.92)",
+            background: texto.trim() ? (modoCliente && !editando ? "#16a34a" : "#00a884") : "#c9d2d8", cursor: texto.trim() ? "pointer" : "default" }}>
+          <Send size={17} color="#fff" style={{ marginLeft: -1 }} />
         </button>
       </div>
 
@@ -1369,6 +1395,8 @@ const icBtn = { width: 36, height: 36, borderRadius: "50%", border: "none", back
 const btnIcono = { background: "none", border: "none", cursor: "pointer", padding: 2, display: "flex", alignSelf: "center" };
 const accionCab = { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11.5, fontWeight: 800, padding: "4px 9px", borderRadius: 999, background: "#f8fafc", border: "1px solid #e2e8f0", textDecoration: "none" };
 const menuCaja = { position: "absolute", marginBottom: 4, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10, boxShadow: "0 10px 24px rgba(15,23,42,0.16)", zIndex: 9998, overflow: "hidden", minWidth: 190 };
+const menuMasItem = { display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "7px 10px", background: "none", border: "none", borderRadius: 10, cursor: "pointer", fontSize: 13.5, fontWeight: 600, color: "#0f172a", fontFamily: "inherit" };
+const menuMasIc = { width: 30, height: 30, borderRadius: 9, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
 const menuItem = { display: "flex", alignItems: "center", gap: 8, width: "100%", textAlign: "left", padding: "8px 12px", background: "none", border: "none", cursor: "pointer", fontSize: 12.5, color: "#0f172a" };
 const linkBtn = { background: "none", border: "none", cursor: "pointer", fontSize: 11.5, fontWeight: 800, color: "#2563eb", padding: 0 };
 const visorBtn = { width: 38, height: 38, borderRadius: "50%", border: "none", background: "rgba(255,255,255,0.12)", color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" };
