@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg: #f3f4f6;
   --panel: #ffffff;
   --panel-2: #ffffff;
@@ -6698,3 +6698,74 @@ body:not([data-theme="dark"]) .menu-subitem.active {
 .rend-table td { padding: 7px 10px; color: #374151; border-bottom: 1px solid #F1F5F9; vertical-align: top; }
 .rend-table tr.rend-row-alt td { background: #F8FAFC; }
 .rend-mono { font-family: monospace; font-size: 11px; }
+
+/* ══════════ 18-dic: Inventario minimalista ══════════ */
+.inv-panel.invm { gap: 14px; }
+.invm-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.invm-tit { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.invm-tit h2 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.3px; }
+.invm-tit span { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: invmEntra .25s ease both; }
+.invm-refrescar { width: 36px; height: 36px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--muted); display: grid; place-items: center; cursor: pointer; transition: background .15s, color .15s, transform .15s; }
+.invm-refrescar:hover { color: #2563eb; background: rgba(37,99,235,.06); }
+.invm-refrescar:active { transform: scale(.94); }
+.invm-refrescar.gira svg { animation: invmGira .8s linear infinite; }
+.invm-tabs { display: flex; gap: 2px; padding: 4px; border-radius: 14px; background: rgba(15,23,42,.045); overflow-x: auto; scrollbar-width: none; position: sticky; top: 0; z-index: 5; backdrop-filter: blur(8px); }
+.invm-tabs::-webkit-scrollbar { display: none; }
+.invm-tabs button { flex: none; display: inline-flex; align-items: center; gap: 7px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 10px; cursor: pointer; transition: background .18s, color .18s, box-shadow .18s; white-space: nowrap; }
+.invm-tabs button:hover { color: var(--text); }
+.invm-tabs button.activa { background: var(--panel); color: #1d4ed8; box-shadow: 0 1px 3px rgba(15,23,42,.12), 0 0 0 1px rgba(15,23,42,.04); }
+.invm-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.invm-kpi { position: relative; display: grid; gap: 2px; padding: 12px 14px 12px 16px; border-radius: 14px; border: 1px solid var(--border); background: var(--panel); overflow: hidden; animation: invmEntra .3s ease both; }
+.invm-kpi::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--k); }
+.invm-kpi strong { font-size: 24px; font-weight: 800; line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums; }
+.invm-kpi span { font-size: 12px; color: var(--muted); font-weight: 600; }
+.invm-kpi.t-azul { --k: #3b82f6; } .invm-kpi.t-cian { --k: #06b6d4; } .invm-kpi.t-verde { --k: #10b981; } .invm-kpi.t-ambar { --k: #f59e0b; } .invm-kpi.t-gris { --k: #94a3b8; }
+.invm-kpi.t-rojo { --k: #ef4444; } .invm-kpi.t-rojo strong { color: #dc2626; }
+.invm-kpis .invm-kpi:nth-child(2) { animation-delay: .04s; } .invm-kpis .invm-kpi:nth-child(3) { animation-delay: .08s; } .invm-kpis .invm-kpi:nth-child(4) { animation-delay: .12s; } .invm-kpis .invm-kpi:nth-child(5) { animation-delay: .16s; }
+.inv-kpi-grid .invm-kpi { min-width: 0; }
+.invm-cuerpo { display: grid; gap: 14px; animation: invmEntra .25s ease both; }
+/* sub-pestañas (Registro / Artículos / técnico): segmentadas */
+.invm .inv-pills { display: inline-flex; width: fit-content; max-width: 100%; gap: 2px; padding: 3px; border-radius: 12px; background: rgba(15,23,42,.045); flex-wrap: nowrap; overflow-x: auto; }
+.invm .inv-pill, .invm .inv-tab { border: 0; background: transparent; box-shadow: none; color: var(--muted); font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-radius: 9px; transition: background .18s, color .18s; white-space: nowrap; }
+.invm .inv-pill:hover, .invm .inv-tab:hover { background: transparent; color: var(--text); }
+.invm .inv-pill.active, .invm .inv-tab.active { background: var(--panel); color: #1d4ed8; box-shadow: 0 1px 3px rgba(15,23,42,.12); }
+/* tarjetas planas */
+.invm .inv-card, .invm .inv-grid-2 > .inv-card:nth-child(1), .invm .inv-grid-2 > .inv-card:nth-child(2) { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; box-shadow: none; padding: 16px; }
+.invm .inv-card h3 { font-size: 15px; font-weight: 700; color: var(--text); }
+.invm .inv-row { border-radius: 12px; transition: background .15s, border-color .15s; }
+.invm .inv-row:hover { border-color: #c7d2fe; }
+.invm .inv-kpi-card { background: var(--panel); border-radius: 14px; box-shadow: none; }
+/* campos */
+.invm input, .invm select, .invm textarea { border-radius: 10px; border-color: var(--border); transition: border-color .15s, box-shadow .15s; }
+.invm input:focus, .invm select:focus, .invm textarea:focus { border-color: #93c5fd; box-shadow: 0 0 0 3px rgba(59,130,246,.15); }
+/* botones sin degradado */
+.invm .primary-btn { background: #2563eb; border-color: #2563eb; box-shadow: none; border-radius: 10px; }
+.invm .primary-btn:hover { background: #1d4ed8; border-color: #1d4ed8; box-shadow: 0 4px 12px rgba(37,99,235,.25); }
+.invm .secondary-btn { background: var(--panel); border-color: var(--border); box-shadow: none; border-radius: 10px; }
+.invm .secondary-btn:hover { background: rgba(37,99,235,.06); border-color: #bfdbfe; box-shadow: none; }
+/* tablas mas aireadas */
+.invm table { border-collapse: separate; border-spacing: 0; }
+.invm th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); font-weight: 700; background: transparent; }
+.invm tbody tr { transition: background .12s; }
+.invm tbody tr:hover { background: rgba(37,99,235,.04); }
+@keyframes invmEntra { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes invmGira { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .invm-cuerpo, .invm-kpi, .invm-tit span { animation: none; } }
+/* oscuro */
+body[data-theme="dark"] .invm-tabs, body[data-theme="dark"] .invm .inv-pills { background: rgba(255,255,255,.05); }
+body[data-theme="dark"] .invm-tabs button.activa, body[data-theme="dark"] .invm .inv-pill.active, body[data-theme="dark"] .invm .inv-tab.active { background: #1e2d47; color: #93c5fd; box-shadow: none; }
+body[data-theme="dark"] .invm-kpi, body[data-theme="dark"] .invm-refrescar { background: #0f1827; border-color: #2a3a52; }
+body[data-theme="dark"] .invm .inv-card, body[data-theme="dark"] .invm .inv-grid-2 > .inv-card:nth-child(1), body[data-theme="dark"] .invm .inv-grid-2 > .inv-card:nth-child(2) { background: #0f1827; border-color: #2a3a52; }
+body[data-theme="dark"] .invm .secondary-btn { background: #0f1827; border-color: #2a3a52; color: #cbd5e1; }
+body[data-theme="dark"] .invm tbody tr:hover { background: rgba(147,197,253,.06); }
+@media (max-width: 760px) { .invm-tabs button span { display: none; } .invm-tabs button { padding: 9px 12px; } .invm-tit h2 { font-size: 20px; } }
+.invm-sec { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 6px 0 10px; }
+.invm-nota { margin: -4px 0 10px; font-size: 12.5px; }
+.invm-alm { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; cursor: pointer; transition: background .15s; font-size: 14px; }
+.invm-alm:hover { background: rgba(37,99,235,.04); }
+.invm-alm > span:first-child { display: flex; align-items: center; gap: 10px; font-weight: 700; }
+.invm-caret { display: inline-block; font-size: 18px; line-height: 1; color: var(--muted); transition: transform .2s; }
+.invm-alm.abierto .invm-caret { transform: rotate(90deg); }
+.invm-cuenta { min-width: 30px; text-align: center; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; background: rgba(16,185,129,.12); color: #047857; font-variant-numeric: tabular-nums; }
+.invm-alm.sin .invm-cuenta { background: rgba(245,158,11,.14); color: #b45309; }
+body[data-theme="dark"] .invm-cuenta { background: rgba(16,185,129,.18); color: #6ee7b7; }

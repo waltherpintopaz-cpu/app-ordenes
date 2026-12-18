@@ -1,5 +1,6 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Boxes, BookOpen, FileCheck2, History, PackagePlus, RefreshCw, Send, Users, Warehouse } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "../supabaseClient";
 import QRScanner from "./QRScanner";
 import { LEGACY_TECH_CODE_MAP, normalizeTechCode } from "../app/techCodeMap";
@@ -4066,98 +4067,55 @@ ${filasNodos}
     return "Inventario";
   }, [articulosSubTab, esTecnico, registroSubTab, tab]);
   return (
-    <section className="panel inv-panel">
-      <div className="panel-toolbar">
-        <h2>{tituloInventario}</h2>
-        <div className="inv-inline">
-          <button
-            type="button"
-            className="secondary-btn small"
-            onClick={() => void actualizarInventarioConDetalle()}
-            disabled={loading}
-          >
-            {loading ? "Actualizando..." : "Actualizar"}
-          </button>
+    <section className="panel inv-panel invm">
+      <div className="invm-cab">
+        <div className="invm-tit">
+          <h2>Inventario</h2>
+          {tituloInventario !== "Inventario" ? <span>{tituloInventario}</span> : null}
         </div>
+        <button
+          type="button"
+          className={`invm-refrescar${loading ? " gira" : ""}`}
+          onClick={() => void actualizarInventarioConDetalle()}
+          disabled={loading}
+          title={loading ? "Actualizando…" : "Actualizar"}
+        >
+          <RefreshCw size={16} />
+        </button>
       </div>
       {mostrarResumenGeneral ? <p className="panel-meta">Equipos: {equipos.length} | Materiales: {materiales.length} | Asignaciones: {materialesAsig.length}</p> : null}
       {!esTecnico && tab === "registro" ? (
-        <div className="inv-kpi-grid">
-          <article className="inv-kpi-card"><span>Equipos en almacen</span><strong>{equiposEnAlmacen}</strong></article>
-          <article className="inv-kpi-card"><span>Equipos asignados</span><strong>{equiposAsignados}</strong></article>
-          <article className="inv-kpi-card"><span>Equipos liquidados</span><strong>{equiposLiquidados}</strong></article>
-          <article className="inv-kpi-card"><span>Stock materiales</span><strong>{stockMaterialTotal.toFixed(2)}</strong></article>
-          <article className="inv-kpi-card" style={materialSinStock > 0 ? { background: "#fef2f2", borderColor: "#fecaca" } : undefined}><span>Materiales sin stock</span><strong style={materialSinStock > 0 ? { color: "#dc2626" } : undefined}>{materialSinStock}</strong></article>
+        <div className="invm-kpis">
+          <InvKpi etiqueta="En almacén" valor={equiposEnAlmacen} tono="azul" />
+          <InvKpi etiqueta="Asignados" valor={equiposAsignados} tono="cian" />
+          <InvKpi etiqueta="Liquidados" valor={equiposLiquidados} tono="verde" />
+          <InvKpi etiqueta="Stock materiales" valor={stockMaterialTotal} decimales={stockMaterialTotal % 1 ? 2 : 0} tono="ambar" />
+          <InvKpi etiqueta="Materiales sin stock" valor={materialSinStock} tono="gris" alerta={materialSinStock > 0} />
         </div>
       ) : null}
       {error ? <p className="warn-text">{error}</p> : null}
       {warning ? <p className="warn-text">{warning}</p> : null}
       {!esTecnico ? (
-        <div className="inv-pills">
-          <button
-            type="button"
-            className={tab === "stock" ? "inv-pill active" : "inv-pill"}
-            onClick={() => setTab("stock")}
-          >
-            📦 Stock
-          </button>
-          <button
-            type="button"
-            className={tab === "registro" ? "inv-pill active" : "inv-pill"}
-            onClick={() => setTab("registro")}
-          >
-            Registro
-          </button>
-          <button
-            type="button"
-            className={tab === "asignaciones" ? "inv-pill active" : "inv-pill"}
-            onClick={() => setTab("asignaciones")}
-          >
-            Asignaciones
-          </button>
-          <button
-            type="button"
-            className={tab === "articulos" ? "inv-pill active" : "inv-pill"}
-            onClick={() => setTab("articulos")}
-          >
-            Articulos
-          </button>
-          <button
-            type="button"
-            className={tab === "catalogo" ? "inv-pill active" : "inv-pill"}
-            onClick={() => setTab("catalogo")}
-          >
-            Catalogo
-          </button>
-          <button
-            type="button"
-            className={tab === "movimientos" ? "inv-pill active" : "inv-pill"}
-            onClick={() => setTab("movimientos")}
-          >
-            Kardex
-          </button>
-          {esAdmin ? (
-            <button
-              type="button"
-              className={tab === "rendicion" ? "inv-pill active" : "inv-pill"}
-              onClick={() => setTab("rendicion")}
-            >
-              Rendición
+        <nav className="invm-tabs" role="tablist">
+          {INV_TABS.filter((x) => (!x.soloAdmin || esAdmin) && tabs.includes(x.k)).map(({ k, t, I }) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "activa" : ""} onClick={() => setTab(k)}>
+              <I size={15} strokeWidth={2} /><span>{t}</span>
             </button>
-          ) : null}
-        </div>
+          ))}
+        </nav>
       ) : null}
+      <div className="invm-cuerpo" key={tab}>
       {!esTecnico && tab === "stock" ? (
         <div style={{ display: "grid", gap: "16px" }}>
-          <div className="inv-kpi-grid">
-            <article className="inv-kpi-card"><span>Equipos en almacén</span><strong>{equiposEnAlmacen}</strong></article>
-            <article className="inv-kpi-card"><span>Almacenes activos</span><strong>{almacenes.filter((a) => a.activo).length}</strong></article>
-            <article className="inv-kpi-card"><span>Stock materiales (total)</span><strong>{stockMaterialTotal.toFixed(2)}</strong></article>
-            <article className="inv-kpi-card" style={materialSinStock > 0 ? { background: "#fef2f2", borderColor: "#fecaca" } : undefined}><span>Materiales sin stock</span><strong style={materialSinStock > 0 ? { color: "#dc2626" } : undefined}>{materialSinStock}</strong></article>
+          <div className="invm-kpis">
+            <InvKpi etiqueta="Equipos en almacén" valor={equiposEnAlmacen} tono="azul" />
+            <InvKpi etiqueta="Almacenes activos" valor={almacenes.filter((a) => a.activo).length} tono="verde" />
+            <InvKpi etiqueta="Stock materiales" valor={stockMaterialTotal} decimales={stockMaterialTotal % 1 ? 2 : 0} tono="ambar" />
+            <InvKpi etiqueta="Materiales sin stock" valor={materialSinStock} tono="gris" alerta={materialSinStock > 0} />
           </div>
 
           <div>
-            <h3 style={{ fontSize: "14px", fontWeight: 800, color: "#1f2937", margin: "4px 0 10px" }}>🖥 Equipos por almacén</h3>
+            <h3 className="invm-sec">Equipos por almacén</h3>
             {!equiposPorAlmacen.length ? (
               <p className="panel-meta">No hay equipos en almacén registrados todavía.</p>
             ) : (
@@ -4168,13 +4126,13 @@ ${filasNodos}
                     <article key={alm.nombre} className="inv-card" style={{ padding: 0, overflow: "hidden" }}>
                       <div
                         onClick={() => setStockAlmacenAbierto((prev) => ({ ...prev, [`eq-${alm.nombre}`]: !prev[`eq-${alm.nombre}`] }))}
-                        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", cursor: "pointer", background: alm.nombre === "Sin almacén" ? "#fff7ed" : "#f0fdf4" }}
+                        className={`invm-alm${abierto ? " abierto" : ""}${alm.nombre === "Sin almacén" ? " sin" : ""}`}
                       >
                         <span style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700, fontSize: "13.5px" }}>
-                          <span style={{ fontSize: "11px", color: "#94a3b8" }}>{abierto ? "▼" : "▶"}</span>
+                          <span className="invm-caret">›</span>
                           {alm.nombre}
                         </span>
-                        <span className={`inv-state ${alm.nombre === "Sin almacén" ? "liquidado" : "almacen"}`}>{alm.total} equipo(s)</span>
+                        <span className="invm-cuenta">{alm.total}</span>
                       </div>
                       {abierto && (
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: "12px", padding: "12px 14px" }}>
@@ -4208,12 +4166,8 @@ ${filasNodos}
           </div>
 
           <div>
-            <h3 style={{ fontSize: "14px", fontWeight: 800, color: "#1f2937", margin: "4px 0 10px" }}>🧰 Materiales — stock actual</h3>
-            <p className="panel-meta" style={{ marginTop: 0, marginBottom: "10px" }}>
-              No se desglosa por almacén: las salidas a técnicos no registran de qué almacén salió el material, así que separar
-              por almacén daría números inflados. Este total es el mismo cálculo confiable que usa el resto del panel.
-              Toca un material para ver su historial de movimientos.
-            </p>
+            <h3 className="invm-sec">Materiales</h3>
+            <p className="panel-meta invm-nota" title="No se desglosa por almacén: las salidas a técnicos no registran de qué almacén salió el material.">Total general · toca un material para ver su kardex</p>
             {!materialesStockVisual.length ? (
               <p className="panel-meta">No hay materiales con stock disponible.</p>
             ) : (
@@ -5958,9 +5912,49 @@ ${filasNodos}
           )}
         </div>
       ) : null}
+      </div>
     </section>
   );
 }
 
 
 
+
+
+// ── 18-dic: inventario minimalista ──
+const INV_TABS = [
+  { k: "stock", t: "Stock", I: Warehouse },
+  { k: "registro", t: "Registro", I: PackagePlus },
+  { k: "asignaciones", t: "Asignaciones", I: Send },
+  { k: "articulos", t: "Artículos", I: Boxes },
+  { k: "porTecnico", t: "Por técnico", I: Users },
+  { k: "catalogo", t: "Catálogo", I: BookOpen },
+  { k: "movimientos", t: "Kardex", I: History },
+  { k: "rendicion", t: "Rendición", I: FileCheck2, soloAdmin: true },
+];
+
+function InvContador({ valor, decimales = 0 }) {
+  const fin = Number(valor) || 0;
+  const [v, setV] = useState(fin);
+  const desde = useRef(0);
+  useEffect(() => {
+    const ini = desde.current; const t0 = performance.now(); let id;
+    const paso = (t) => {
+      const p = Math.min(1, (t - t0) / 650); const e = 1 - Math.pow(1 - p, 3);
+      setV(ini + (fin - ini) * e);
+      if (p < 1) id = requestAnimationFrame(paso); else desde.current = fin;
+    };
+    id = requestAnimationFrame(paso);
+    return () => cancelAnimationFrame(id);
+  }, [fin]);
+  return <>{decimales ? v.toFixed(decimales) : Math.round(v)}</>;
+}
+
+function InvKpi({ etiqueta, valor, decimales, tono = "azul", alerta = false }) {
+  return (
+    <article className={`invm-kpi t-${alerta ? "rojo" : tono}`}>
+      <strong><InvContador valor={valor} decimales={decimales} /></strong>
+      <span>{etiqueta}</span>
+    </article>
+  );
+}
